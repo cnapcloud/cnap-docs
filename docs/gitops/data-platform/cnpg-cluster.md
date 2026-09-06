@@ -375,7 +375,7 @@ recovery overlay를 사용하여 특정 시점으로 클러스터를 복구합�
 **참고**  
 운영 환경에 적용하기 전에 반드시 `rehersal` overlay(`make rehersal`)로 복구를 먼저 검증합니다. rehersal은 별도 네임스페이스(`rehersal`)에 클러스터를 생성하여 복구 동작을 확인할 수 있습니다.
 
-`overlays/recovery/kustomization.yaml`의 `targetTime`을 복구 목표 시점으로 설정합니다.
+`overlays/recovery/kustomization.yaml`의 `targetTime`을 복구 목표 시점으로 설정합니다. `targetTime`은 현재 시각보다 과거이면서 백업 보관 시작 시점 이후여야 하며, 미래 시각으로 설정하면 WAL을 끝까지 replay해도 목표에 도달하지 못해 복구가 실패합니다. `recoveryTarget` 블록 전체를 생략하면 S3에 archive된 마지막 WAL(최신 시점)까지 복구합니다. 자세한 동작은 7.1.1을 참고합니다.
 
 ```yaml
 patches:
@@ -388,7 +388,9 @@ patches:
       value:
         recovery:
           source: source
+          # recoveryTarget 생략 시: archive된 마지막 WAL(최신 시점)까지 복구
           recoveryTarget:
+            # 미래 시각 금지 (복구 실패). 백업 보관 시작 ~ 현재 사이여야 함
             targetTime: "2026-02-28 15:00:00+00"  # 복구 목표 시점 (UTC)
 
     - op: add
@@ -411,12 +413,44 @@ patches:
               serverName: pg-cluster           # 복구 원본 백업 폴더명
 ```
 
-복구를 재시도하는 경우 MinIO의 `postgresql-backups` 버킷에서 `pg-cluster-recovery` 폴더를 삭제한 후 진행합니다.
+**복구 절차**
 
-```bash
-kubectl -n storage exec $POD -- mc rm --recursive --force local/postgresql-backups/pg-cluster-recovery/
-make apply DEPLOY_ENV=recovery
-```
+1. **dev overlay 동기화 (기준 상태)**  
+   ArgoCD `cnpg-cluster` 앱을 `dev` overlay와 `Synced` 상태로 맞추고, 복구 작업 중 selfHeal이 개입하지 않도록 auto-sync를 일시 중지합니다.
+
+2. **기존 클러스터 삭제**  
+   ```bash
+   kubectl delete cluster pg-cluster -n database
+   kubectl get pvc,pv -n database   # pg-cluster-* PVC/PV가 모두 삭제됐는지 확인
+   ```
+   `Retain` 정책 등으로 PV가 남으면 수동 삭제합니다. 기존 데이터가 남아 있으면 복구가 실패합니다.
+
+3. **복구 폴더 사전 정리**  
+   MinIO `postgresql-backups` 버킷에 이전 시도의 `pg-cluster-recovery/`가 있으면 삭제합니다.
+   ```bash
+   POD=$(kubectl -n storage get pod -o name | grep minio | head -1)
+   kubectl -n storage exec $POD -- mc rm --recursive --force local/postgresql-backups/pg-cluster-recovery/
+   ```
+
+4. **recovery overlay로 재생성**  
+   ```bash
+   make apply DEPLOY_ENV=recovery
+   ```
+
+5. **복구 검증**  
+   ```bash
+   kubectl cnpg status pg-cluster -n database
+   ```
+   데이터, `Continuous Archiving: OK`를 확인합니다.
+
+6. **복구 폴더 사후 정리**  
+   `pg-cluster-recovery/`는 임시 격리용이므로 검증 후 삭제합니다. 남겨두면 다음 복구 재시도 시 기존 백업과 충돌합니다.
+   ```bash
+   kubectl -n storage exec $POD -- mc rm --recursive --force local/postgresql-backups/pg-cluster-recovery/
+   ```
+
+7. **dev overlay 재동기화**  
+   ArgoCD `cnpg-cluster` 앱을 다시 `dev` overlay와 동기화하고 auto-sync를 재개합니다. `spec.bootstrap`·`spec.externalClusters`는 `ignoreDifferences`(7.1.1)로 라이브 값이 유지되고, `serverName`은 원본 `pg-cluster`로 통합됩니다. 복귀 직후 `kubectl cnpg backup pg-cluster -n database`로 새 타임라인 기준 base backup을 1개 확보합니다.
 
 ### 7.1.1 복구 시 유의사항 (실전 사례)
 
@@ -426,7 +460,7 @@ make apply DEPLOY_ENV=recovery
 `recoveryTarget`을 생략하면 "시각" 기준이 아니라 **barman-cloud(S3)에 실제로 archive된 마지막 WAL 세그먼트**가 기준이 됩니다. 원본 클러스터가 살아있는 동안 `archive_command`로 성공적으로 push한 WAL 끝까지 replay하고, 더 가져올 WAL이 없으면 그 지점에서 종료 후 승격합니다. 이는 "지금 이 순간"이 아니라 "원본이 마지막으로 WAL을 archive한 시점"이므로, `archive_timeout: 5min` 설정상 최악의 경우 장애 직전 최대 5분의 트랜잭션은 유실될 수 있습니다. 특정 사고 시점 직전으로 복구해야 한다면 `targetTime`(또는 `targetLSN`/`targetName`)을 반드시 명시합니다.
 
 **ArgoCD 설정 변경**  
-recovery로 부트스트랩된 클러스터는 `spec.bootstrap.recovery`를 갖는데, ArgoCD가 추적하는 `dev` overlay는 `spec.bootstrap.initdb`를 정의합니다. CNPG는 bootstrap 방식을 하나만 허용하므로 selfHeal이 계속 initdb로 되돌리려다 admission webhook(`Only one bootstrap method can be specified at a time`)에 막혀 sync가 반복 실패합니다. `argocd/apps/database/cnpg-cluster.yaml`에 아래 설정을 추가해 bootstrap 필드를 sync 대상에서 제외합니다. `ignoreDifferences`만으로는 sync 시 git 값이 그대로 재적용되므로 `RespectIgnoreDifferences=true`를 함께 설정해야 라이브 값이 유지됩니다.
+recovery로 부트스트랩된 클러스터는 `spec.bootstrap.recovery`와 `spec.externalClusters`(`source`)를 갖는데, 두 필드 모두 immutable이라 이후 제거할 수 없습니다. ArgoCD가 추적하는 `dev` overlay에는 이 필드들이 없으므로, ServerSideApply + prune 상태에서 selfHeal이 `spec.externalClusters`를 지우려다 admission webhook(`External cluster source not found`)에 막혀 sync가 반복 실패합니다. `argocd/apps/database/cnpg-cluster.yaml`에 아래 설정을 추가해 두 필드를 sync 대상에서 제외합니다. `ignoreDifferences`만으로는 sync 시 git 값이 그대로 재적용되므로 `RespectIgnoreDifferences=true`를 함께 설정해야 라이브 값이 유지됩니다.
 
 ```yaml
 spec:
@@ -435,11 +469,14 @@ spec:
       kind: Cluster
       name: pg-cluster
       jsonPointers:
-        - /spec/bootstrap
+        - /spec/bootstrap          # 복구 부트스트랩 (생성 시에만 참조, 이후 inert)
+        - /spec/externalClusters   # bootstrap.recovery.source가 참조 → 같이 유지 필요
   syncPolicy:
     syncOptions:
       - RespectIgnoreDifferences=true   # ignore된 필드는 git이 아닌 라이브 값을 유지
 ```
+
+이 두 필드는 git(`dev` overlay)에는 없고 라이브에만 남는 영구 drift 상태가 되지만, immutable이며 복구 후에는 클러스터 생성 시에만 참조되는 inert 필드이므로 실질적인 영향은 없습니다.
 
 ### 7.2 설정 롤백
 
