@@ -152,13 +152,13 @@ cluster:
 
   storage:
     size: 4Gi
-    storageClass: ""
+    storageClass: ""  # NFS 사용 금지 — NFSv4 stateid 락 오류가 발생할 수 있음
 
   # 백업 사용 시 WAL 스토리지 활성화 필수
   walStorage:
     enabled: true
     size: 1Gi
-    storageClass: ""
+    storageClass: ""  # NFS 사용 금지 — WAL 파일 잠금(lock) 오류가 발생할 수 있음
 
   # 리소스 설정 (워크로드에 맞게 조정)
   resources: {}
@@ -186,6 +186,8 @@ cluster:
   additionalLabels:
     prometheus: main
 ```
+
+  **스토리지 주의사항**: PostgreSQL 데이터 및 WAL PVC에는 NFS StorageClass를 사용하지 않습니다. NFS 환경에서는 PostgreSQL의 파일 잠금이 정상적으로 동작하지 않아 `could not open file`, `lock file`, `Permission denied` 등의 오류가 발생하거나 클러스터가 기동하지 않을 수 있습니다. `storageClass`를 비워 두는 경우에도 기본 StorageClass가 NFS인지 확인하고, 반드시 블록 스토리지 또는 PostgreSQL의 파일 잠금을 지원하는 CSI 스토리지를 사용합니다.
 
 `overlays/dev/resources/barman-object-store.yaml` — MinIO 백업 저장소 연결을 설정합니다.
 
@@ -367,6 +369,12 @@ barman_cloud_cloudnative_pg_io_last_failed_backup_timestamp 0
 
 recovery overlay를 사용하여 특정 시점으로 클러스터를 복구합니다.
 
+**주의**   
+복구는 기존 클러스터와 PVC를 먼저 제거한 후 수행해야 합니다. 기존 데이터가 남아 있으면 복구가 정상적으로 진행되지 않습니다.
+
+**참고**  
+운영 환경에 적용하기 전에 반드시 `rehersal` overlay(`make rehersal`)로 복구를 먼저 검증합니다. rehersal은 별도 네임스페이스(`rehersal`)에 클러스터를 생성하여 복구 동작을 확인할 수 있습니다.
+
 `overlays/recovery/kustomization.yaml`의 `targetTime`을 복구 목표 시점으로 설정합니다.
 
 ```yaml
@@ -410,6 +418,29 @@ kubectl -n storage exec $POD -- mc rm --recursive --force local/postgresql-backu
 make apply DEPLOY_ENV=recovery
 ```
 
+### 7.1.1 복구 시 유의사항 (실전 사례)
+
+**복구 시점(targetTime) 설정**  
+`targetTime`은 반드시 현재 시각보다 과거이면서 백업 보관 시작 시점 이후여야 합니다. 미래 시각으로 설정하면 WAL을 끝까지 replay해도 목표 시점에 도달하지 못해 `FATAL: recovery ended before configured recovery target was reached`로 복구가 실패합니다. 정확한 시점을 모르면 `recoveryTarget` 자체를 생략해 사용 가능한 WAL 끝(최신 시점)까지 복구합니다.
+
+`recoveryTarget`을 생략하면 "시각" 기준이 아니라 **barman-cloud(S3)에 실제로 archive된 마지막 WAL 세그먼트**가 기준이 됩니다. 원본 클러스터가 살아있는 동안 `archive_command`로 성공적으로 push한 WAL 끝까지 replay하고, 더 가져올 WAL이 없으면 그 지점에서 종료 후 승격합니다. 이는 "지금 이 순간"이 아니라 "원본이 마지막으로 WAL을 archive한 시점"이므로, `archive_timeout: 5min` 설정상 최악의 경우 장애 직전 최대 5분의 트랜잭션은 유실될 수 있습니다. 특정 사고 시점 직전으로 복구해야 한다면 `targetTime`(또는 `targetLSN`/`targetName`)을 반드시 명시합니다.
+
+**ArgoCD 설정 변경**  
+recovery로 부트스트랩된 클러스터는 `spec.bootstrap.recovery`를 갖는데, ArgoCD가 추적하는 `dev` overlay는 `spec.bootstrap.initdb`를 정의합니다. CNPG는 bootstrap 방식을 하나만 허용하므로 selfHeal이 계속 initdb로 되돌리려다 admission webhook(`Only one bootstrap method can be specified at a time`)에 막혀 sync가 반복 실패합니다. `argocd/apps/database/cnpg-cluster.yaml`에 아래 설정을 추가해 bootstrap 필드를 sync 대상에서 제외합니다. `ignoreDifferences`만으로는 sync 시 git 값이 그대로 재적용되므로 `RespectIgnoreDifferences=true`를 함께 설정해야 라이브 값이 유지됩니다.
+
+```yaml
+spec:
+  ignoreDifferences:
+    - group: postgresql.cnpg.io
+      kind: Cluster
+      name: pg-cluster
+      jsonPointers:
+        - /spec/bootstrap
+  syncPolicy:
+    syncOptions:
+      - RespectIgnoreDifferences=true   # ignore된 필드는 git이 아닌 라이브 값을 유지
+```
+
 ### 7.2 설정 롤백
 
 `values.yaml` 변경 후 문제가 발생한 경우:
@@ -423,7 +454,7 @@ make apply
 
 ---
 
-## 8. Troubleshooting
+# 8. Troubleshooting
 
 ### 8.1 백업 실패 — MinIO 버킷 없음
 
@@ -466,7 +497,54 @@ kubectl delete pod/pg-cluster-2 pvc/pg-cluster-2 pvc/pg-cluster-2-wal -n databas
 
 **주의**: replica에만 적용합니다. primary가 손상된 경우 CNPG가 정상 replica를 자동 promote하므로, promote 완료 후 구 primary(현재 replica)에 위 절차를 적용합니다.
 
-### 8.4 Primary 장애 — 자동 Failover
+### 8.4 Failover 고착 — 오퍼레이터 상태 폴링 실패
+
+`kubectl get cluster pg-cluster -n database`의 `STATUS`가 `Failing over`에서 수 분 이상 멈추고, `READY`가 목표 인스턴스 수보다 적습니다. join 인스턴스의 PVC와 join Job은 완료됐는데 해당 Pod가 생성되지 않습니다.
+
+**원인**: CNPG 오퍼레이터가 특정 인스턴스의 instance manager API(`https://<pod-ip>:8000/pg/status`) 폴링에 타임아웃하여 해당 인스턴스를 unhealthy로 판정하고, 그 인스턴스가 primary이면 failover를 반복 시도하며 `Failing over` 단계에 고착됩니다. 실제 PostgreSQL은 정상 동작(primary가 쓰기 수용, replica 동기)하며 오퍼레이터의 헬스체크 경로만 끊긴 상태입니다. 흔한 트리거:
+
+- 노드 재부팅 후 DHCP로 노드 IP 변경 → 오퍼레이터와 인스턴스 간 overlay 경로 불일치
+- CNI overlay(flannel VXLAN)의 FDB/라우트 stale
+- 오퍼레이터 Pod의 stale 커넥션
+
+**진단**: 오퍼레이터 판정과 무관하게 실제 역할과 동기 상태를 직접 확인합니다.
+
+```bash
+# 각 인스턴스의 실제 역할 확인 (f = primary, t = replica)
+kubectl exec -n database <인스턴스> -c postgres -- psql -tAc 'SELECT pg_is_in_recovery()'
+
+# primary WAL 위치와 replica 재생 위치 비교 (동일하면 동기 정상)
+kubectl exec -n database <primary> -c postgres -- psql -tAc 'SELECT pg_current_wal_lsn()'
+kubectl exec -n database <replica> -c postgres -- psql -tAc 'SELECT pg_last_wal_replay_lsn()'
+
+# 노드 InternalIP가 실제 노드 IP와 일치하는지 (재부팅 후 변경 여부)
+kubectl get nodes -o wide
+
+# 오퍼레이터가 폴링에 실패한 대상 확인
+kubectl logs -n database deploy/cloudnative-pg | grep -E 'Cannot extract Pod status|initiating a failover'
+```
+
+primary가 1개이고 replica 재생 위치가 primary WAL 위치와 같으면 데이터는 정상이며 스플릿브레인이 아닙니다.
+
+**해결**: primary 정상을 확인한 뒤 오퍼레이터 Pod를 재시작합니다. 실행 중인 PostgreSQL에는 영향이 없습니다.
+
+```bash
+kubectl delete pod -n database -l app.kubernetes.io/name=cloudnative-pg
+kubectl get cluster pg-cluster -n database -w
+```
+
+재시작 후에도 폴링 타임아웃이 지속되면 CNI overlay 문제이므로 해당 노드에서 overlay를 재생성합니다.
+
+```bash
+sudo systemctl restart k3s-agent   # worker 노드
+sudo systemctl restart k3s         # server 노드
+```
+
+`Failing over`가 해소되면 대기 중이던 join 인스턴스 Pod가 생성되고 `READY <목표수>`, `STATUS Cluster in healthy state`에 도달합니다.
+
+**주의**: 노드 IP가 재부팅으로 바뀐 경우 DHCP 예약으로 노드 IP를 고정한 뒤 위 절차를 적용합니다. IP를 고정하지 않으면 재부팅마다 재발합니다.
+
+### 8.5 Primary 장애 — 자동 Failover
 
 Primary Pod가 삭제되거나 노드 장애가 발생하면 CNPG가 자동으로 replica를 promote합니다.
 
@@ -485,7 +563,7 @@ STATUS: Cluster in healthy state  PRIMARY: pg-cluster-3
 
 구 primary는 자동으로 새 replica로 재참여합니다. Failover 및 재참여 완료까지 수 분 소요될 수 있으므로 `STATUS`가 `Cluster in healthy state`로 돌아올 때까지 기다립니다.
 
-### 8.5 노드 Drain 중 무중단 Failover
+### 8.6 노드 Drain 중 무중단 Failover
 
 CNPG는 노드 drain 시 Eviction 이벤트를 감지하여 계획된 switchover를 수행합니다. Primary를 마지막에 종료하므로 PodDisruptionBudget이 보장되는 한 무중단입니다.
 
@@ -499,25 +577,43 @@ drain 중 클러스터 상태를 모니터링합니다.
 kubectl get cluster pg-cluster -n database -w
 ```
 
----
+### 8.7 CREATE DATABASE 행 — NFSv4 stateid 락 고착
 
-## 9. 제거
+`CREATE DATABASE` 실행이 응답 없이 무한 대기합니다. `pg_stat_activity`에서 `wait_event`가 `LWLock` / `RelationMapping`으로 멈춰 있고, `pg_terminate_backend()`를 호출해도 반환값은 `t`이지만 세션이 종료되지 않고 그대로 남습니다. 같은 인스턴스에 대한 이후의 모든 `CREATE DATABASE` 시도가 동일하게 멈추며, primary가 failover되어도 새 primary에서 재현됩니다. 반면 일반 INSERT/UPDATE, 새로 만든 클러스터에서의 `CREATE DATABASE`는 정상 동작합니다.
 
-```bash
-make delete
-```
+**원인**  
+스토리지가 NFS(`nfs-server-provisioner`, storageClass `nfs`)인 환경에서, PostgreSQL 데이터 파일에 대한 NFSv4 클라이언트의 open/lock 상태(stateid) 동기화가 커널 레벨에서 깨지는 경우가 있습니다. 이 상태에서는 파일을 물리적으로 복사하며 relmap을 갱신하는 오퍼레이션(`CREATE DATABASE`, `VACUUM FULL`, `CLUSTER`, 테이블스페이스 이동 등)만 영향을 받고 WAL 기반 오퍼레이션은 영향을 받지 않습니다. WAL은 파일 하나에 순차 append 후 주기적으로 fsync하지만, 위 오퍼레이션들은 다수의 개별 파일에 대해 open/read/write/fsync를 반복하며 NFSv4 lock reclaim 경로를 타기 때문입니다. 한 번 stateid 동기화가 깨진 프로세스는 커널 D-state(uninterruptible disk sleep)로 남아 시그널(`SIGTERM`/`SIGKILL`, `pg_terminate_backend()` 포함)로 종료할 수 없고, 뒤이은 `CREATE DATABASE`는 이 프로세스가 쥔 락 뒤에서 대기하게 됩니다.
 
-**주의**: `make delete`는 PVC를 삭제하지 않습니다. 데이터를 완전히 삭제하려면 PVC를 별도로 삭제합니다.
-
-```bash
-kubectl delete pvc -n database -l cnpg.io/cluster=pg-cluster
-```
-
-MinIO의 백업 데이터는 별도로 삭제합니다.
+**진단**   
+기본 postgres 컨테이너에는 `strace`나 `ps`의 wchan 옵션이 없고 ptrace 권한도 기본 debug 프로필에는 없으므로, `SYS_PTRACE`를 추가한 커스텀 프로필로 디버그 컨테이너를 붙입니다.
 
 ```bash
-kubectl -n storage exec $POD -- mc rm --recursive --force local/postgresql-backups/pg-cluster/
+cat <<'EOF' > /tmp/ptrace-profile.yaml
+securityContext:
+  runAsUser: 0
+  runAsGroup: 0
+  runAsNonRoot: false
+  capabilities:
+    add: ["SYS_PTRACE"]
+EOF
+
+kubectl -n database debug <인스턴스> --image=nicolaka/netshoot \
+  --target=postgres --container=debugger \
+  --custom=/tmp/ptrace-profile.yaml -- \
+  sh -c 'for p in /proc/[0-9]*; do pid=$(basename $p); st=$(awk "/^State/{print \$2,\$3}" $p/status 2>/dev/null); wc=$(cat $p/wchan 2>/dev/null); cmd=$(cat $p/comm 2>/dev/null); echo "$pid $st wchan=$wc cmd=$cmd"; done'
 ```
+
+`D (disk` 상태이면서 `wchan`이 `nfs_set_open_stateid_locked`인 postgres 프로세스가 있으면 이 문제로 확정합니다.
+
+**해결**  
+D-state 프로세스는 시그널로 회수할 수 없으므로, 해당 인스턴스(Pod)를 삭제해 새 NFS 마운트로 재기동하는 방법뿐입니다. Primary인 경우 CNPG가 자동으로 replica를 promote합니다.
+
+```bash
+kubectl -n database delete pod <문제 인스턴스>
+kubectl -n database get cluster pg-cluster -w
+```
+
+이 조치는 증상을 일시적으로 해소할 뿐 재발을 막지 못합니다. failover로 승격된 새 primary에서 동일 증상이 다시 재현된 사례가 있습니다. 근본 해결은 storageClass를 NFS에서 로컬 블록 스토리지(`local-path` 등)로 교체하는 것이며, PostgreSQL 공식 문서도 NFS를 데이터 디렉터리로 사용하지 않도록 권고합니다. 마이그레이션은 기존 barman-cloud 백업(MinIO)에서 `bootstrap.recovery`로 새 storageClass 클러스터를 복구하는 방식으로 수행합니다.
 
 ---
 
