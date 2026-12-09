@@ -11,7 +11,7 @@ function HomepageHeader() {
     <header className={clsx('hero', styles.heroBanner)}>
       <div className="container">
         <Heading as="h1" className={clsx('hero__title', styles.heroTitle)}>
-          CNAP 플랫폼 설치 가이드
+          GitOps 플랫폼 설치 가이드
         </Heading>
         <p className={clsx('hero__subtitle', styles.heroSubtitle)}>
           <span className={styles.labeledTerm}>
