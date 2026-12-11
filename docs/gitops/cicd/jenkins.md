@@ -1064,7 +1064,7 @@ kubectl get servicemonitor jenkins -n cicd
 - `jenkins_builds_duration_milliseconds_summary`: 빌드 소요 시간
 
 ### 12.2 기타 유용한 플러그인 목록
-- **Blue Ocean**: 현대적인 UI와 파이프라인 시각화
+- **Pipeline Graph View**: 파이프라인의 스테이지 흐름과 단계별 로그 시각화 (Blue Ocean deprecated)
 - **CloudBees Disk Usage Simple Plugin**: 디스크 사용량 모니터링
 - **Generic Webhook Trigger Plugin**: 유연한 Webhook 처리
 - **Multibranch Build Strategy Extension**: 특정 폴더 변경 시에만 빌드
