@@ -177,7 +177,6 @@ Admin Console → dormant-test → User Federation → Add provider
 | Enable Account Deletion | On |
 | Soft Delete Period (Days) | `90` |
 | Soft Delete Warning Period (Days) | `30` |
-| Login URL | 테스트 로그인 URL (이메일 버튼용, 없으면 공백) |
 
 > 저장 후 [Synchronize all users] 버튼으로 수동 Sync 가능
 

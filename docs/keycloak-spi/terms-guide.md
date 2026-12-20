@@ -170,6 +170,7 @@ curl -s $KC_URL/admin/realms/$KC_REALM \
   -H "Authorization: Bearer $TOKEN" \
   | jq '.attributes | with_entries(select(.key | startswith("terms")))'
 
+
 # 출력 예시 (예정 버전 설정 후):
 {
   "terms_current_version": "1.0",

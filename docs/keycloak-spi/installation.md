@@ -70,6 +70,25 @@ JVM 타임존을 지정한다. 설정하지 않으면 컨테이너 기본값인 
 `LocalDate.now()` 기준으로 날짜를 비교하므로, 이 설정이 없으면 한국 날짜 기준으로 입력한 시행일·휴면 기간이
 최대 9시간 어긋나 의도치 않게 조기 또는 지연 실행될 수 있다.
 
+#### LOGIN_URL
+
+```yaml
+LOGIN_URL: http://localhost:5173
+```
+
+메일 버튼(로그인, 회원가입, 다시 로그인)과 에러/정보 화면의 "애플리케이션으로 돌아가기" 링크가 가리키는 서비스 앱 주소.
+메일은 호출부가 넘긴 값(회원탈퇴의 `return_uri`)이 있으면 그 값을, 없으면 `LOGIN_URL`을, 그것도 없으면 계정 페이지 URL을 쓴다.
+스케줄러가 timer로 실행될 때는 계정 페이지 URL을 만들 수 없으므로 `LOGIN_URL`이 필요하다.
+에러/정보 화면은 `LOGIN_URL`이 비어 있으면 클라이언트의 `baseUrl`로 대체한다.
+
+#### SUPPORT_CONTACT
+
+```yaml
+SUPPORT_CONTACT: support@example.com
+```
+
+모든 메일 푸터에 "문의: `{값}`"으로 표시되는 문의처. 비어 있으면 문의 줄을 표시하지 않는다.
+
 #### OTP_DEV_MODE
 
 ```yaml
@@ -79,7 +98,7 @@ OTP_DEV_MODE: 'true'
 개발 모드 활성화. `true`로 설정하면 이메일·SMS 인증코드 입력란에 **`000000`** 을 입력했을 때 항상 통과한다.
 실제 코드 발송 없이 OTP 인증 플로우를 테스트할 때 사용한다.
 
-> ⚠️ **운영 환경에서는 반드시 제거하거나 `false`로 설정해야 한다.**
+**운영 환경에서는 반드시 제거하거나 `false`로 설정해야 한다.**
 
 #### OTP_CODE_LIFESPAN_SECONDS
 
@@ -87,13 +106,16 @@ OTP_DEV_MODE: 'true'
 OTP_CODE_LIFESPAN_SECONDS: '300'
 ```
 
-인증코드 유효 시간(초)을 지정한다. 설정하지 않으면 **기본값 30초**가 적용된다.
-이메일·SMS 모든 인증 플로우에 공통 적용된다.
+인증코드 유효 시간(초)을 지정한다. 설정하지 않으면 **기본값 180초**가 적용된다.
+이메일·SMS 양쪽에 동일하게 적용된다.
 
 | 환경 | 권장값 |
 |---|---|
 | 개발 | `300` (5분) — 여유있게 테스트 |
-| 운영 | `180` ~ `300` |
+| 운영 | 기본값(`180`) 사용, 필요 시 `300`까지 |
+
+로그인·비밀번호 찾기·아이디 찾기·회원가입 인증 **4개 OTP 기능 모두** 이 값을 동일하게 사용한다.
+관리 콘솔의 Authenticator config로 개별 override하는 기능은 없다.
 
 #### OTP_RESEND_COOLDOWN_SECONDS
 
@@ -106,31 +128,46 @@ OTP_RESEND_COOLDOWN_SECONDS: '30'
 때까지의 대기 시간만 조정한다. 로그인·비밀번호 찾기·아이디 찾기·회원가입 인증 4개 OTP
 기능 모두 이 값을 동일하게 사용한다.
 
-#### OTP_RATE_LIMIT_MAX_ATTEMPTS
+#### RATE_LIMIT_MAX_ATTEMPTS
 
 ```yaml
-OTP_RATE_LIMIT_MAX_ATTEMPTS: '5'
+RATE_LIMIT_MAX_ATTEMPTS: '5'
 ```
 
-OTP 인증 최대 시도 횟수를 지정한다. 설정하지 않으면 **기본값 5회**가 적용된다.
-초과 시 `OTP_RATE_LIMIT_LOCKOUT_MINUTES`에 설정된 시간 동안 차단된다.
+인증 최대 시도 횟수를 지정한다. 설정하지 않으면 **기본값 5회**가 적용된다.
+초과 시 `RATE_LIMIT_LOCKOUT_MINUTES`에 설정된 시간 동안 차단된다.
 
-#### OTP_RATE_LIMIT_LOCKOUT_MINUTES
+#### RATE_LIMIT_LOCKOUT_MINUTES
 
 ```yaml
-OTP_RATE_LIMIT_LOCKOUT_MINUTES: '30'
+RATE_LIMIT_LOCKOUT_MINUTES: '30'
 ```
 
-OTP 인증 차단 시간(분)을 지정한다. 설정하지 않으면 **기본값 30분**이 적용된다.
+차단 시간(분)을 지정한다. 설정하지 않으면 **기본값 30분**이 적용된다.
 
-두 환경변수의 적용 범위:
+#### RATE_LIMIT_CACHE_LIFESPAN_MINUTES
 
-| 기능 | 적용 여부 | 비고 |
-|---|---|---|
-| 회원가입 OTP 인증 | 적용 | |
-| 아이디 찾기 OTP 인증 | 적용 | |
-| 비밀번호 재설정 OTP 인증 | 적용 | Admin Console Authenticator Config 설정이 우선 적용됨 |
-| 로그인 OTP 인증 | 미적용 | Rate limit 없음 |
+```yaml
+RATE_LIMIT_CACHE_LIFESPAN_MINUTES: '35'
+```
+
+Infinispan 캐시(`otp-rate-limit`)에 시도 기록이 유지되는 시간(분)을 지정한다.
+설정하지 않으면 **`RATE_LIMIT_LOCKOUT_MINUTES` + 5분**이 기본값으로 적용된다.
+`RATE_LIMIT_LOCKOUT_MINUTES`보다 짧게 설정하면 잠금이 만료되기 전에 캐시 항목이
+삭제되어 잠금이 풀릴 수 있으므로 반드시 그보다 길게 지정해야 한다.
+
+세 환경변수는 **4개 OTP 기능 모두**에 동일하게 적용된다. Authenticator config로
+개별 override하는 기능은 없다.
+
+| 기능 | 잠금 키 기준 |
+|---|---|
+| 회원가입 OTP 인증 | identifier(이메일/전화번호) 단위 |
+| 아이디 찾기 OTP 인증 | identifier(이메일/전화번호) 단위 |
+| 비밀번호 재설정 OTP 인증 | userId 단위 (채널 전환해도 예산 공유) |
+| 로그인 OTP 인증 | userId 단위 (채널 전환해도 예산 공유) |
+
+로그인 OTP는 잠금 시 OTP 입력 화면에 머무르지 않고 인증 트랜잭션 자체를 종료한다
+(재발송도 잠금 중에는 막히므로 화면에 남겨둘 이유가 없다).
 
 #### SMS_PROVIDER
 
@@ -138,7 +175,7 @@ OTP 인증 차단 시간(분)을 지정한다. 설정하지 않으면 **기본�
 SMS_PROVIDER: aws_sns
 ```
 
-SMS 발송 프로바이더를 지정한다. 설정하지 않으면 **ConsoleSmsService**(로그 출력만)로 동작한다.
+SMS 발송 프로바이더를 지정한다. 설정하지 않거나 알 수 없는 값이면 **ConsoleSmsService**(로그 출력만)로 동작하며 실제 문자는 나가지 않는다. 알 수 없는 값은 error 로그로 남는다.
 
 | 값 | 프로바이더 | 필요 추가 환경변수 |
 |---|---|---|
@@ -197,15 +234,20 @@ Vite dev server가 시작되면 브라우저에서 접속하여 실제 로그인
 
 ### 1.5 간편인증 (Inicis) 테스트 서버
 
-간편인증(이니시스) 로그인을 테스트하려면 별도의 **inicis-mock-server**를 함께 실행해야 한다.
+간편인증(이니시스) 로그인을 테스트하려면 별도의 **inicis-mock-server** 를 함께 실행해야 한다.
 
 ```bash
 cd ../inicis-mock-server
 mvn spring-boot:run
 ```
 
-> inicis-mock-server는 이니시스 인증 API를 로컬에서 모방하는 Mock 서버다.
-> 실행하지 않으면 간편인증 로그인 플로우가 동작하지 않는다.
+inicis-mock-server 는 이니시스 통합인증의 3단계(요청 form POST, 브라우저 리다이렉트, 서버 간 결과 조회)를 로컬에서 모방한다. 실행하지 않으면 간편인증 로그인 플로우가 동작하지 않는다.
+
+- 기본 포트는 9091 이다. 인증 요청 URL 은 `http://localhost:9091/ui/request`
+- Keycloak 컨테이너가 결과 조회 API 를 호출하므로 `inicis.mock.lookup-base-url` (환경변수 `MOCK_LOOKUP_BASE_URL`, 기본 `http://host.docker.internal:9091`)은 컨테이너에서 접근 가능한 주소여야 한다. `docker/compose.yaml` 의 `extra_hosts` 가 `host.docker.internal` 을 호스트로 연결한다
+- Keycloak IdP 설정의 `mid`, `apiKey`, `seedKey`, `seedIv` 는 목업의 `application.yml` 값과 같아야 한다 (`config/realm-export.json` 의 `kg-inicis` 참고)
+- 인증 화면에서 결과 조회 시나리오(정상, 조회 만료, mac 불일치)를 고를 수 있다
+
 
 ### 1.6 Realm 임포트 (선택)
 
@@ -406,7 +448,6 @@ Authenticator 우측 ⚙️ 클릭 → Config 편집:
 | 설정 항목 | 값 | 설명 |
 |---|---|---|
 | Code length | `6` | OTP 코드 자리수 |
-| Time to live | `30` | 코드 유효 시간 (초) |
 | Default Delivery Method | `SMS` | 기본 전달 수단 |
 | Delivery Strategy | `USER_ATTRIBUTE` | 사용자 속성 기반으로 전달 수단 결정 |
 | User Delivery Method Attribute | `otpMethod` | 사용자 속성명 (값: `SMS` 또는 `EMAIL`) |
@@ -416,6 +457,9 @@ Authenticator 우측 ⚙️ 클릭 → Config 편집:
 > `deliveryStrategy: USER_ATTRIBUTE` 설정 시, 사용자의 `otpMethod` 속성값에 따라
 > `SMS` 또는 `EMAIL`로 OTP가 발송된다.
 > 속성이 없거나 `SKIP`이면 Fallback 정책(`force`)이 적용된다.
+
+> 코드 유효 시간(TTL)은 이 Authenticator config로 개별 설정할 수 없다.
+> [1.3 OTP_CODE_LIFESPAN_SECONDS](#13-환경-변수-설정)로 다른 3개 OTP 기능과 함께 조정한다.
 
 ### 5.4 Dormant Account Check 설정
 
@@ -440,6 +484,7 @@ registration-term (최상위)
 └── registration-page-form            [REQUIRED]  ← 서브플로우
     ├── Registration User Creation    [REQUIRED]
     ├── Password Validation           [REQUIRED]
+    ├── Registration Email & Phone Validation [REQUIRED]  ← SPI 커스텀
     └── reCAPTCHA                     [DISABLED]
 ```
 
@@ -449,6 +494,7 @@ registration-term (최상위)
 2. `registration-page-form` 서브플로우 추가:
    - `registration-user-creation` → REQUIRED
    - `registration-password-action` → REQUIRED
+   - `registration-user-validation-action` (Registration Email & Phone Validation) → REQUIRED
    - `registration-recaptcha-action` → DISABLED (필요 시 활성화)
 
 ### 6.3 Terms Consent 동의 항목
@@ -471,6 +517,26 @@ registration-term (최상위)
 
 Admin Console → **Realm Settings** → **Advanced** → **Registration flow**: `registration-term`
 
+### 6.5 서버 검증 (`registration-user-validation-action`)
+
+가입 제출 시 서버에서 아래를 검사한다. 이 실행을 플로우에 추가하지 않으면 검사가 실행되지 않고,
+화면(JS)만 인증 완료를 확인하게 되어 화면을 우회한 제출이 그대로 가입된다.
+
+| 항목 | 오류 메시지 키 |
+|---|---|
+| 이메일 중복 | `error.emailAlreadyExists` |
+| 이메일 인증 완료 | `error.emailNotVerified` |
+| 전화번호 입력 (필수) | `error.phoneNumberRequired` |
+| 전화번호 중복 | `error.phoneNumberAlreadyExists` |
+| 전화번호 인증 완료 | `error.phoneNotVerified` |
+
+- 클래스: [RegistrationUserValidation.java](https://github.com/cnapcloud/keycloak-extension-spi/blob/main/src/main/java/com/keycloak/account/registration/validator/RegistrationUserValidation.java)
+- Provider ID: `registration-user-validation-action`
+- 가입이 성공하면 인증 모달로 확인한 이메일에 한해 사용자의 `emailVerified`를 `true`로 기록한다. 프로필 수정에서 이메일을 바꿀 때도 같다.
+- Realm Settings → Login 의 **Verify email** 은 켜지 않는다. 켜면 인증 모달을 거친 이메일을 링크 메일로 한 번 더 인증하게 된다.
+- 사용 중인 Registration flow(`registration-term`)의 `registration-page-form` 서브플로우에 추가한다. 사용하지 않는 `registration`, `registration form` 플로우에는 넣지 않는다.
+- 추가한 뒤 Admin Console의 Authentication → `registration-term` 에서 요구사항이 REQUIRED 인지 확인한다.
+
 ---
 
 ## 7. Authentication Flow — 비밀번호 재설정 (`reset credentials-otp`)
@@ -485,12 +551,10 @@ reset credentials-otp
 
 ### 7.2 Password Reset with Email/SMS OTP 설정
 
-Authenticator 우측 ⚙️ 클릭 → Config 편집:
-
-| 설정 항목 | 기본값 | 설명 |
-|---|---|---|
-| Max Attempts | `5` | 최대 인증 실패 허용 횟수 |
-| Lockout Duration (minutes) | `30` | 초과 시 잠금 시간 |
+이 Authenticator는 별도 Config가 없다(`isConfigurable: false`).
+시도 횟수·잠금 시간은 [1.3 RATE_LIMIT_MAX_ATTEMPTS / RATE_LIMIT_LOCKOUT_MINUTES](#13-환경-변수-설정)로
+다른 OTP 기능과 함께 조정한다. 과거에는 이 Authenticator만 별도 config로 override할 수 있었으나,
+잠금 시간이 공유 캐시의 lifespan으로 쓰여 서비스별 override가 구조적으로 불가능해 제거했다.
 
 ### 7.3 재설정 3단계 흐름
 
@@ -582,17 +646,18 @@ Admin Console → **Identity Providers** → **Add provider**
 > Keycloak에 이미 가입된 사용자를 소셜 계정과 **연동(Link)**하는 방식으로 동작한다.
 > 매핑 기준에 해당하는 사용자가 존재하지 않으면 로그인이 거부된다.
 
-| Provider | 계정 매핑 기준 | 사용자 없을 때 오류 |
-|---|---|---|
-| 카카오 | 소셜 계정 이메일 → `email` 속성으로 사용자 검색 | `kakao_user_not_found` |
-| 네이버 | 소셜 계정 이메일 → `email` 속성으로 사용자 검색 | `naver_user_not_found` |
-| 이니시스 | CI(우선) → `phoneNumber` 속성으로 사용자 검색 | `user_not_found_please_register` |
+| Provider | 최초 연동 기준 | 연동 후 기준 | 사용자 없을 때 오류 |
+|---|---|---|---|
+| 카카오 | 소셜 계정 이메일 → `email` 속성 | 소셜 ID | `kakao_user_not_found`, 이메일을 받지 못하면 `kakao_email_required` |
+| 네이버 | 소셜 계정 이메일 → `email` 속성 | 소셜 ID | `naver_user_not_found`, 이메일을 받지 못하면 `naver_email_required` |
+| 이니시스 | 인증받은 휴대폰 번호(E.164 정규화) → `phoneNumber` 속성 | CI → `ci` 속성 | `user_not_found_please_register` |
 
 **사용 흐름:**
 ```
 1. 일반 회원가입 (이메일 + 전화번호 포함)
-2. 이후 소셜 로그인 시 가입 이메일(카카오/네이버) 또는
-   전화번호(이니시스)로 기존 계정과 자동 연동
+2. 최초 소셜 로그인: 가입 이메일(카카오/네이버) 또는 가입 전화번호(이니시스)로
+   기존 계정을 찾고, 계정 연동 확인과 비밀번호 재인증 후 연동
+3. 이후 로그인: 소셜 ID(카카오/네이버) 또는 CI(이니시스)로 바로 찾는다
 ```
 
 ---
@@ -604,7 +669,7 @@ Admin Console → **Identity Providers** → **Add provider**
 1. **앱 등록**: https://developers.kakao.com/console/app
 2. **카카오 로그인 활성화** (앱 → 카카오 로그인 → 활성화 ON)
    - OpenID Connect: **ON**
-   - 동의항목: `profile_nickname`, `profile_image`, `email`, ...
+   - 동의항목: `profile_nickname`, `profile_image`, `account_email`(카카오계정 이메일) 설정. 이메일 항목은 비즈 앱 전환이 필요할 수 있다
 3. **Redirect URI 등록** (카카오 앱 → 카카오 로그인 → Redirect URI):
    ```
    http://localhost:8080/realms/cnap/broker/kakao/endpoint
@@ -621,7 +686,10 @@ Admin Console → **Identity Providers** → **Add provider**
 | Alias | `kakao` |
 | Client ID | REST API 키 |
 | Client Secret | 카카오 로그인 보안 코드 |
+| Scopes | `profile_nickname,profile_image,account_email` |
 | Sync mode | `IMPORT` |
+
+카카오는 이메일이 응답의 `kakao_account.email` 에 담긴다. `is_email_valid`, `is_email_verified` 가 false이면 이메일이 없는 것으로 처리한다.
 
 **Redirect URI** (카카오 앱에 등록한 값과 동일):
 ```
@@ -719,37 +787,77 @@ idp first broker login
 1. Authentication Provider(Naver, Inicis, Kakao)를 선택하고 Advanced settings으로 이동
 2. First login flow override에서 `idp first broker login` 선택
 3. **Save**
- 
+
 ---
 
 ### 10.4 이니시스 간편인증 (KG Inicis)
 
-> ⚠️ **이 Provider(SPI 구현체 포함)는 Mockup 서버 기반의 개발 샘플이다.**
-> KG이니시스 실 연동을 위해서는 **SPI 구현체(`InicisIdentityProvider`) 자체를 실제 API 스펙에 맞게 재개발**해야 한다.
-> 아래 설정값은 구조 참고용이며, 운영에 그대로 사용할 수 없다.
+#### 계정 매칭 기준
 
-#### 현재 샘플 설정값 (참고용)
+- 간편인증은 신규 회원을 만들지 않는다. 일반 회원가입을 마친 회원만 연동한다
+- 최초 연동은 인증받은 휴대폰 번호가 회원의 `phoneNumber` 속성(E.164)과 같을 때 찾는다. IdP 설정 `allowPhoneFallback` 의 기본값은 `true` 다
+- 번호로 찾은 회원은 계정 연동 확인과 비밀번호 재인증을 거쳐 연동되고, 이때 CI 가 `ci` 속성에 저장된다
+- 이후 로그인은 저장된 CI 로 찾는다. 번호가 바뀌어도 CI 로 로그인된다
+- `allowPhoneFallback=false` 이면 최초 연동이 되지 않는다. 운영에서도 `true` 로 둔다
+- 카카오와 네이버는 최초 연동을 이메일로 찾고, 연동 후에는 소셜 ID 로 찾는다
 
-| 항목 | 샘플 값 | 설명 |
+현재 구현은 목업 서버로 검증한 상태이며, 이니시스 간편인증 가이드 확정 전의 가정값을 쓴다. 계약 후 스펙에 맞춰 `InicisSaProtocol`, `InicisSeedCipher` 를 수정해야 운영에 사용할 수 있다. 진행 상황은 [plan/32](https://github.com/cnapcloud/keycloak-extension-spi/blob/main/.claude/plan/32-inicis-production-integration.md) 참고.
+
+#### 로컬 목업 설정값
+
+| 항목 | 값 | 설명 |
 |---|---|---|
 | Provider | `kg-inicis` | SPI Provider ID |
 | Alias | `kg-inicis` | Keycloak 내부 식별자 |
 | Display Name | `간편인증` | 로그인 버튼 표시명 |
-| Auth Page URL | `http://localhost:9091/auth` | Mockup 인증 서버 (`inicis-mock-server` 컨테이너) |
-| Client ID (MID) | `NA` | 더미 값 |
-| API Key | `API-KEY` | 더미 값 |
+| Environment | `MOCK` | http 허용. STAGING, PRODUCTION 은 https 필수 |
+| Authentication Request URL | `http://localhost:9091/ui/request` | 목업 인증 요청 페이지 |
+| Allowed Lookup Hosts | `host.docker.internal:9091` | 목업 결과 조회 API 호스트 |
 | MID | `CIC12345678` | 더미 상점 ID |
+| API Key, SEED Key, SEED IV | 목업 `application.yml` 과 동일 | 더미 값 |
+| Allow Phone Fallback | `true` | 최초 연동을 휴대폰 번호로 찾음 (기본값) |
 | Sync mode | `IMPORT` | |
 
-#### 실 연동 재개발 시 고려 항목
+#### 로컬 목업 연결 (Docker)
+
+Keycloak 은 컨테이너에서, inicis-mock-server 는 호스트에서 실행한다. 결과 조회는 Keycloak 서버가 목업으로 직접 호출한다.
+
+| 설정 | 위치 | 값 |
+|---|---|---|
+| 호스트 이름 연결 | `docker/compose.yaml` keycloak 서비스 `extra_hosts` | `host.docker.internal:host-gateway` |
+| 조회 URL 기준 주소 | 목업 `application.yml` `inicis.mock.lookup-base-url` (환경변수 `MOCK_LOOKUP_BASE_URL`) | `http://host.docker.internal:9091` |
+| 조회 URL 허용 호스트 | Keycloak IdP 설정 `allowedLookupHosts` (`config/realm-export.json`) | `host.docker.internal:9091` |
+
+- `lookup-base-url` 과 `allowedLookupHosts` 는 같은 호스트와 포트를 가리킨다. 다르면 Keycloak 로그에 `Inicis lookup URL is not allowed` 가 남고 로그인이 결과 확인 실패로 끝난다
+- 목업 포트를 바꾸면 목업 `SERVER_PORT`, `lookup-base-url`, `allowedLookupHosts` 를 함께 바꾼다
+- 호스트 이름 연결이 안 되면 Keycloak 로그에 `Lookup request failed` 가 남는다. `docker exec docker-keycloak-1 getent hosts host.docker.internal` 로 확인한다
+- 이 설정은 로컬 개발용이다. `STAGING`, `PRODUCTION` 에서는 쓰지 않으며 조회 URL 은 이니시스가 응답에 넣어 준다
+- Kubernetes 개발 클러스터에서 목업을 쓰면 `lookup-base-url` 과 `allowedLookupHosts` 를 목업 서비스의 클러스터 내부 주소(예: `inicis-mock-server.dev.svc.cluster.local:9091`)로 바꾸고 `extra_hosts` 는 쓰지 않는다
+
+#### 이니시스 계약 후 설정
 
 | 항목 | 내용 |
 |---|---|
-| SPI 구현 | [InicisIdentityProvider.java](https://github.com/cnapcloud/keycloak-extension-spi/blob/main/src/main/java/com/keycloak/authentication/idp/inicis/InicisIdentityProvider.java) 를 이니시스 실 API 스펙에 맞게 재구현 |
-| Auth Page URL | 이니시스 실 인증 URL로 교체 |
-| MID / API Key | 이니시스에서 발급받은 상점 ID 및 API Key로 교체 |
-| 응답 파싱 | 이니시스 인증 응답 포맷에 맞게 사용자 정보 매핑 로직 수정 |
-| 보안 검증 | 이니시스 서명 검증 로직 추가 |
+| Environment | 테스트는 `STAGING`, 운영은 `PRODUCTION` |
+| Authentication Request URL | 이니시스가 안내한 인증 요청 URL (https) |
+| MID / API Key | 이니시스에서 발급받은 상점 ID 와 API Key |
+| SEED Key / IV | 이니시스에서 안내받은 결과 복호화 값 (16바이트) |
+| Allowed Lookup Hosts | 비워 두면 `.inicis.com` 하위 호스트만 허용 |
+| 네트워크 | 이니시스 호스트로 443 아웃바운드(TLS 1.2 이상) 허용, 서버 IP 등록 |
+| 도메인 | 이용 도메인(Keycloak 공개 호스트) 등록 |
+| Allow Phone Fallback | 기본 `true`. 최초 연동을 휴대폰 번호로 찾으므로 켜 둔다 |
+
+#### 이니시스 계약 후 작업 가이드
+
+1. 이니시스에서 받는다: 간편인증 개발가이드와 샘플, 테스트 MID/API Key, 인증 요청 URL, SEED 키/IV/모드, 응답 코드표
+2. 가이드에서 먼저 확인한다
+   - 응답에 CI 포함 여부 (없으면 `InicisUserMatcher` 를 이름, 생년월일, 휴대폰번호 조합 매칭으로 재설계)
+   - 요청/콜백/조회 필드 이름, `authHash` 와 `mac` 이어 붙이는 순서, 암호화 대상 필드, 결과 전달 방식(GET 또는 POST)
+   - SEED 모드, 패딩, 문자셋, 팝업 허용 여부, URL 길이 제한
+3. 인프라: Keycloak 공개 도메인(https)과 서버 나가는 IP 를 이니시스에 등록하고, 이니시스 호스트로 443 아웃바운드를 연다
+4. 코드: `InicisSaProtocol`, `InicisSeedCipher` 를 가이드에 맞추고, 테스트 벡터(`InicisTestFixtures`, 목업 `MockSignerAndCipherTest`)를 이니시스 샘플 값으로 바꾼다. 목업도 같은 스펙으로 맞춘다. `mvn clean package -Dskip.npm -Dskip.installnodenpm` 으로 테스트를 통과시킨다
+5. 스테이징: `environment=STAGING` 과 안내받은 `authPageUrl`, `mid`, `apiKey`, `seedKey`, `seedIv` 를 넣고 정상 로그인, 취소, 미가입 사용자, 위조 콜백, 결과 URL 재호출을 확인한다. 로컬 목업으로 저장된 `ci` 속성은 먼저 정리한다
+6. 운영: `environment=PRODUCTION` 과 운영 값으로 바꾼다. 목업 값과 목업 서버는 운영에 가져가지 않는다. CI 동의 문구와 처리방침을 확인한다
 
 ---
 
@@ -779,8 +887,15 @@ Admin Console → **Realm Settings** → **Email**
 | Host | SMTP 서버 주소 |
 | Port | `587` (StartTLS) 또는 `465` (SSL) |
 | From | 발신 이메일 주소 |
+| From display name | 서비스명 (예: `CNAP AI`). 비워 두면 받은편지함에 From 주소만 표시된다 |
+| Reply-to address | 문의 주소. 푸터에 "회신하지 마세요"가 있으므로 비워 두거나 문의 메일로 지정한다 |
 | Enable SSL | 환경에 맞게 설정 |
 | Username / Password | SMTP 인증 정보 |
+
+### 11.3 메일 제목과 본문
+
+모든 메일은 제목 앞에 `[서비스명]`이 붙고 공통 레이아웃을 쓴다. 서비스명은 Realm Settings → General 의 Display name 이다.
+형식과 메시지 키 규칙은 [08-email-template](https://github.com/cnapcloud/keycloak-extension-spi/blob/main/.claude/conventions/08-email-template.md)을 따른다.
 
 ---
 
@@ -792,6 +907,7 @@ Admin Console → **Realm Settings** → **User profile**
 
 `phoneNumber`와 `otpMethod`는 OTP 인증 및 휴면 관리에 필수로 사용되는 커스텀 속성이다.
 `phoneNumber`에는 SPI로 등록된 커스텀 유효성 검사기(`phone-uniqueness`)가 적용된다.
+`phoneNumber`는 `required: { "roles": ["user"] }` 로 필수 지정한다. 가입 화면의 서버 검증은 [6.5](#65-서버-검증-registration-user-validation-action)를 따른다.
 
 > ⚠️ `phone-uniqueness` validator는 Keycloak 기본 제공 검사기가 아니므로
 > SPI JAR 배포 후에만 등록 가능하다. **JSON editor를 통해 직접 추가해야 한다.**
@@ -818,11 +934,11 @@ Admin Console → **Realm Settings** → **User profile**
       "multivalued": false
     },
     {
-      "name": "email",
-      "displayName": "${email}",
+      "name": "lastName",
+      "displayName": "${lastName}",
       "validations": {
-        "email": {},
-        "length": { "max": 255 }
+        "length": { "max": 255 },
+        "person-name-prohibited-characters": {}
       },
       "required": { "roles": ["user"] },
       "permissions": {
@@ -846,11 +962,11 @@ Admin Console → **Realm Settings** → **User profile**
       "multivalued": false
     },
     {
-      "name": "lastName",
-      "displayName": "${lastName}",
+      "name": "email",
+      "displayName": "${email}",
       "validations": {
-        "length": { "max": 255 },
-        "person-name-prohibited-characters": {}
+        "email": {},
+        "length": { "max": 255 }
       },
       "required": { "roles": ["user"] },
       "permissions": {
@@ -901,6 +1017,8 @@ Admin Console → **Realm Settings** → **User profile**
 }
 ```
 
+속성 순서는 가입, 프로필 수정 화면의 입력 필드 순서와 같다. 화면 코드(`user-profile-commons.ftl`)도 같은 순서를 쓴다.
+
 아래 두 항목은 Admin Console UI에서 설정할 수 없으며, JSON Editor를 통해서만 적용할 수 있다.
 
 **`phone-uniqueness: {}`** (속성 validator)
@@ -921,9 +1039,9 @@ User Profile 스키마에 정의되지 않은 속성(unmanaged attribute)의 접
 | 속성명 | 필수 | Validator | 설명 |
 |---|---|---|---|
 | `username` | 시스템 | `length(3~255)`, `username-prohibited-characters` | 로그인 ID |
-| `email` | ✅ user | `email`, `length(max 255)` | 이메일 주소 |
-| `firstName` | ✅ user | `length(max 255)`, `person-name-prohibited-characters` | 이름 |
 | `lastName` | ✅ user | `length(max 255)`, `person-name-prohibited-characters` | 성 |
+| `firstName` | ✅ user | `length(max 255)`, `person-name-prohibited-characters` | 이름 |
+| `email` | ✅ user | `email`, `length(max 255)` | 이메일 주소 |
 | `phoneNumber` | ✅ user | **`phone-uniqueness`** (커스텀 SPI) | 전화번호, Realm 내 중복 금지 |
 | `otpMethod` | ✅ user | `options: [SMS, EMAIL, SKIP]` | OTP 전달 수단 선택 (UI: select) |
 
@@ -980,7 +1098,7 @@ profile.attributes.otpMethod=OTP 수신 방법
 | 아이디 찾기 | - | `/realms/cnap/username-find/` |
 | 범용 API | GET | `/realms/cnap/my-rest-resource/hello` |
 
-> Rate limit: 30분당 5회, 코드 TTL: 300초
+> Rate limit: 30분당 5회, 코드 TTL: `OTP_CODE_LIFESPAN_SECONDS` 환경변수 값 (기본 180초)
 
 > **⚠️ 인증 세션 필수**: `registration-verify` API는 Keycloak 로그인/회원가입 플로우가 브라우저에서 진행 중인 경우에만 사용 가능하다.
 > 내부적으로 브라우저 쿠키 기반의 `AuthenticationSession`을 조회하므로, 활성 세션 없이 직접 호출하면 `sessionNotFound` 오류가 반환된다.
@@ -1118,8 +1236,6 @@ Sync 관련 항목(Sync enabled, Periodic full/changed sync)은 현재 stub으�
 ```
 https://github.com/cnapcloud/keycloak-user-storage
 ```
-
----
 
 ## 16. RateLimit 관리자 API  
    

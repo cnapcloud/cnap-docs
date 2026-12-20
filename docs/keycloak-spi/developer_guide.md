@@ -3,7 +3,7 @@ title: "개발자 가이드"
 sidebar_position: 4
 ---
 
-> Keycloak Extension SPI 기능 추가 및 유지 보수를 위한 개발자 가이드
+> Keycloak Extension SPI 유지보수 및 기능 추가를 위한 구조 안내서
 
 ---
 
@@ -246,12 +246,14 @@ META-INF/services/
 
 | 패키지 | 클래스 | 역할 |
 |--------|--------|------|
-| `common/otp` | `OtpService` | OTP 코드 생성·저장·검증, TTL 관리 |
+| `common/otp` | `OtpService` | 4개 OTP 기능(로그인·비밀번호 찾기·아이디 찾기·회원가입) 공통 코드 생성·발송·저장·검증 |
+| `common/otp` | `OtpPurpose` | 이메일 제목/템플릿 매핑 기준이 되는 발송 목적 (`LOGIN`/`PASSWORD_RESET`/`USERNAME_FIND`/`REGISTRATION`/`PROFILE_UPDATE`) |
+| `common/otp` | `CodeStorage` (`SessionCodeStorage` / `CacheCodeStorage`) | 코드 저장소. 흐름 상태가 authSession에 있으면 Session, 세션과 무관하게 유지돼야 하면 Cache |
 | `common/sms` | `SmsService` | SMS 발송 외부 연동 (구현체 교체 포인트) |
-| `common/util` | `MaskingUtil` | 개인정보 마스킹 |
-| `common/util` | `PhoneUtil` | 휴대폰 번호 정규화 |
-| `common/util` | `ValidationUtil` | 입력값 검증 |
-| `common/util` | `OtpConstants` | 코드 길이(6자리), TTL(300초) 상수 정의 |
+| `common/util` | `MaskingUtils` | 개인정보 마스킹 |
+| `common/util` | `PhoneNumberUtils` | 휴대폰 번호 정규화 |
+| `common/util` | `ValidationUtils` | 입력값 검증 |
+| `authentication/otp` | `OtpConstants` | 코드 길이(6자리) 등 로그인 OTP 상수. 코드 유효 시간은 `VerificationCodeGenerator.CODE_LIFESPAN_SECONDS`(env `OTP_CODE_LIFESPAN_SECONDS`, 기본 180초)를 4개 기능이 공유한다 |
 
 ---
 
@@ -296,6 +298,10 @@ Keycloak Admin Console → Authentication → Flows 에서 플로우를 구성�
 
 ### 4.2 OTP 인증
 
+로그인·비밀번호 찾기·아이디 찾기·회원가입 인증 4개 기능 모두 `common/otp/OtpService` 하나를
+통해 코드를 생성·발송·저장·검증한다. 발송(SMS/Email)과 검증(만료 판정, 코드 비교)이
+각 기능마다 따로 구현되어 있지 않다.
+
 #### 클래스 구조
 
 ```
@@ -304,10 +310,23 @@ ConditionalOtpAuthenticatorFactory (PROVIDER_ID: "conditional-otp-authenticator"
   └── OtpAuthenticatorFactory 상속 + 조건부 skip/force 설정 추가
         └── OtpAuthenticator (실제 인증 로직)
               └── OtpService
-                    ├── CacheCodeStorage   (코드 저장 - Infinispan)
+                    ├── SessionCodeStorage  (코드 저장 - authSession 종속)
                     ├── EmailDeliveryService
                     └── SmsDeliveryService  ← 외부 SMS API 연동 포인트
+
+PasswordResetAuthenticator / UsernameFindResource / RegistrationVerifyResource
+  └── 동일한 OtpService 사용. CodeStorage 선택 기준:
+        - SessionCodeStorage: 코드 외 다른 흐름 상태도 authSession에 있는 경우
+          (아이디 찾기, 회원가입 인증, 로그인 OTP)
+        - CacheCodeStorage: 코드 수명이 인증 세션 수명과 독립적이어야 하는 경우
+          (비밀번호 찾기)
 ```
+
+회원가입 인증(`RegistrationVerifyResource`)은 `UserModel`이 아직 생성되지 않은 시점에
+코드를 발송한다. `OtpContext.builder().identifier(...)`로 수신 주소만 지정하면
+user 없이 발송할 수 있다. 이메일은 `OtpMailRecipient`(`AbstractInMemoryUserAdapter` 상속,
+`common/otp`)가 수신 주소만 담은 대역 `UserModel`을 만들어 `EmailTemplateProvider.setUser()`에
+넘기는 방식으로 템플릿을 렌더링한다.
 
 #### OTP 전달 전략 (Admin Console에서 설정)
 
@@ -328,15 +347,16 @@ ConditionalOtpAuthenticatorFactory (PROVIDER_ID: "conditional-otp-authenticator"
 
 #### 코드 길이 / TTL 변경
 
-`common/util/OtpConstants.java` 에서 상수 수정:
-- 코드 길이: 6자리
-- TTL: 300초 (기본값)
+- 코드 길이: Admin Console → Authentication → OTP Authenticator 설정 → `Code length` (기본 6자리).
+  로그인 OTP에만 적용되며 나머지 3개 기능은 `VerificationCodeGenerator`가 고정 6자리로 생성한다.
+- TTL: `OTP_CODE_LIFESPAN_SECONDS` 환경 변수 (기본 180초). Authenticator config로
+  개별 override하는 기능은 없다 — 4개 기능이 항상 같은 값을 쓴다.
 
 #### SMS 발송 연동 포인트
 
-`common/sms/SmsDeliveryService` — SMS API URL, 발신 키, 발신자 번호는
-Admin Console → Authentication → OTP Authenticator 설정에서 관리한다.
-SMS 실패 시 이메일로 자동 폴백된다.
+`common/sms/SmsDeliveryService` — 실제 SMS 발송 프로바이더(Twilio/Solapi/NHN/AWS SNS/Console)는
+`SMS_PROVIDER` 등 환경 변수로 설정한다 ([설치 가이드 1.3](installation.md#13-환경-변수-설정) 참고).
+발송 실패 시 자동으로 이메일로 전환되지 않는다 — 선택된 전달 수단이 실패하면 발송 실패로 처리된다.
 
 ---
 
@@ -396,11 +416,16 @@ FTL 반영: `terms-consent.ftl` (theme-resources/templates/)에 체크박스 추
 
 | 엔드포인트 | 설명 |
 |------------|------|
-| `POST /send-code` | 이메일 또는 SMS 인증 코드 발송 |
-| `POST /verify-code` | 인증 코드 확인 → 세션 노트 저장 |
+| `POST /send-code` | 이메일 또는 SMS 인증 코드 발송 (`OtpService.generateAndSend()`, `OtpPurpose.REGISTRATION`/`PROFILE_UPDATE`) |
+| `POST /verify-code` | 인증 코드 확인 (`OtpService.verify()`) → 세션 노트 저장 |
 
 - Rate limit: 30분 내 최대 5회 (RateLimitService)
-- 코드 TTL: 300초
+- 코드 TTL: `OTP_CODE_LIFESPAN_SECONDS` 환경변수 값 (기본 180초)
+- 발송/검증 자체는 공통 `OtpService`를 거친다. `RegistrationVerifyResource`가 직접 구현하는 것은
+  authSession 상태 관리(단계, rate limit, 검증 시도 횟수)뿐이다.
+- `profile-step` authSession note 유무로 회원가입(`REGISTRATION`)과 프로필 이메일 변경
+  (`PROFILE_UPDATE`)을 구분한다 — 이메일 제목/본문 템플릿이 다르다.
+- 발송 실패 에러 키: `smsSendFailed` / `emailSendFailed` (나머지 3개 OTP 기능과 동일)
 
 #### OTP 수단 선택 저장
 
@@ -432,6 +457,7 @@ FTL 반영: `terms-consent.ftl` (theme-resources/templates/)에 체크박스 추
 
 REST API 방식으로 구현 (`/realms/{realm}/username-find/`).
 이메일 또는 휴대폰 번호 인증 후 마스킹된 아이디를 반환한다.
+발송/저장/검증은 `OtpService`(`OtpPurpose.USERNAME_FIND`, `SessionCodeStorage`)를 거친다.
 FTL: `theme-resources/templates/username-find.ftl`
 
 ---
@@ -451,7 +477,7 @@ AbstractIdentityProviderFactory
 
 #### AbstractSocialIdentityProvider 핵심 동작
 
-- `doGetFederatedIdentity(accessToken)`: Bearer 토큰으로 프로필 API 호출 → 이메일 기반으로 Keycloak 사용자 조회 (이메일이 없으면 오류)
+- `doGetFederatedIdentity(accessToken)`: Bearer 토큰으로 프로필 API 호출 → 연동 이력이 있으면 소셜 ID 로, 최초 연동은 이메일로 Keycloak 사용자 조회 (최초 연동에 이메일이 없으면 오류)
 - `updateBrokeredUser()`: 이름·이메일·`phoneNumber`·`otpMethod` 속성 동기화
 - Inner class `SocialEndpoint`: OAuth2 콜백 처리 (state 검증 → code 교환 → 사용자 조회)
 
@@ -463,12 +489,46 @@ AbstractIdentityProviderFactory
 | OpenID Connect | ON (profile_nickname, profile_image) | OFF |
 | Redirect URI | `/realms/{realm}/broker/kakao/endpoint` | `/realms/{realm}/broker/naver/endpoint` |
 
-#### Inicis IDP (간편인증 목업)
+#### Inicis IDP (간편인증)
 
 - `PROVIDER_ID`: `kg-inicis`
 - `SocialIdentityProviderFactory` 미구현 → `IdentityProviderFactory`로만 등록
 - OAuth2 방식이 아닌 가맹점 자격증명(MID, API Key) 기반
-- 신규 통신사/인증기관 연동 시 이 구조를 참고하여 확장
+- 인증 요청은 브라우저가 이니시스로 form POST 하고, 결과는 서버 간 조회로만 받는다. 브라우저가 전달한 값으로는 로그인하지 않는다
+
+흐름:
+
+1. `performLogin`: 거래번호(20자)를 만들어 `거래번호 -> state` 를 `SingleUseObjectProvider` 에 저장하고, `authHash` 가 포함된 자동 제출 form 을 반환
+2. 인증 후 브라우저가 `{broker endpoint}/result?k={거래번호}` 로 돌아온다. 쿼리에는 결과 코드, 조회 URL, `txid` 만 있다
+3. 거래번호를 `remove()` 로 한 번만 꺼내 state 를 복원하고 인증 세션을 검증
+4. 조회 URL 이 허용 호스트인지 검증한 뒤 서버 간 JSON POST 로 결과 조회
+5. 응답의 거래번호, `txid`, `mac` 을 검증하고 이름/생년월일/휴대폰/CI 를 SEED 복호화
+6. CI 로 회원 매칭. 최초 연동(CI 미저장)은 E.164 로 정규화한 휴대폰 번호로 매칭하고(`allowPhoneFallback`, 기본 true), 계정 연동 확인과 비밀번호 재인증 후 CI 를 저장한다. 이후는 CI 로 찾는다. 신규 회원은 만들지 않는다
+
+구성 (`authentication/idp/inicis/`):
+
+| 클래스 | 역할 |
+|--------|------|
+| `InicisProtocol`, `InicisSaProtocol` | 요청 form, 콜백 파싱, 조회 요청/응답 검증. 파라미터 이름과 서명 순서는 `InicisSaProtocol` 에만 있다 |
+| `InicisSigner`, `InicisSeedCipher` | SHA-256 `authHash`/`mac`, SEED(CBC, PKCS7, Base64, EUC-KR) 복호화 |
+| `InicisLookupClient`, `InicisLookupUrlValidator` | 서버 간 조회(재시도 없음, 리다이렉트 미추적), 허용 호스트와 https 검증 |
+| `InicisTradeStore` | 거래번호 생성과 1회 소비 |
+| `InicisResultVerifier` | 콜백 검증과 조회를 묶어 성공/실패 키를 반환 |
+| `InicisUserMatcher` | CI, 전화번호 매칭 |
+| `InicisIdentityProviderConfig` | 설정 접근과 `validate` (환경별 https, 허용 호스트, 키 길이) |
+
+IdP 설정 값:
+
+| 키 | 설명 |
+|----|------|
+| `environment` | `MOCK`, `STAGING`, `PRODUCTION`. MOCK 만 http 를 허용 |
+| `mid`, `apiKey` | 이니시스 발급 값. `apiKey` 는 비밀번호 타입 |
+| `seedKey`, `seedIv` | 결과 필드 복호화용 16바이트 값. 비밀번호 타입 |
+| `authPageUrl` | 이니시스 인증 요청 페이지 URL |
+| `allowedLookupHosts` | 조회 URL 허용 호스트. 비우면 환경 기본값(`.inicis.com`). MOCK 은 필수 |
+| `allowPhoneFallback` | 최초 연동의 휴대폰 번호 매칭 (기본 true) |
+
+간편인증 가이드를 받기 전이므로 파라미터 이름, `authHash`/`mac` 이어 붙이는 순서, SEED 모드와 문자셋은 카드본인확인/출금동의 가이드 패턴을 따른 가정값이다. 확정 시 `InicisSaProtocol`, `InicisSeedCipher` 만 바꾼다. 상세는 [plan/32](https://github.com/cnapcloud/keycloak-extension-spi/blob/main/.claude/plan/32-inicis-production-integration.md).
 
 #### 신규 IDP 추가 방법
 
@@ -560,43 +620,58 @@ Admin Console → User Federation → 해당 Federation 클릭 → 설정 탭
 
 ## 5. 테마 및 FTL 템플릿
 
-### 템플릿 경로와 로딩 방식
+### theme/ 와 theme-resources/ 를 나누는 기준
 
-이 프로젝트에는 FTL 템플릿이 놓이는 경로가 두 곳이며, 로딩 주체가 완전히 다르다.
+JAR 안에 리소스가 놓이는 최상위 경로가 두 곳이며, Keycloak이 이를 다루는 방식이 다르다.
 
-| 경로 | 로딩 주체 | 역할 |
-|------|-----------|------|
-| `theme/keycloak.ext/login/` | Keycloak 테마 엔진 (자동) | Keycloak 기본 화면 오버라이드 |
-| `theme-resources/templates/` | 이 SPI의 Java 코드 (명시적) | 이 SPI가 새로 만든 커스텀 화면 |
+| | `theme/` | `theme-resources/` |
+|---|---|---|
+| 정체 | 테마 그 자체 (스킨 한 벌) | 모든 테마에 자동 합쳐지는 공용 자산 |
+| 등록 | `META-INF/keycloak-themes.json` 에 이름/타입 등록 필수 | 등록 불필요, 클래스패스에 있으면 자동 인식 |
+| 적용 범위 | 그 테마를 선택한 realm에서만 | 어떤 테마를 쓰든 (base, keycloak, 커스텀 전부) |
+| 경로 규약 | `theme/<이름>/<타입>/...` | 고정 3폴더: `templates/`, `resources/`, `messages/` |
+| 우선순위 | 높음 (같은 파일명이면 테마가 이김) | 낮음 (테마에 없을 때 채워주는 폴백) |
 
-**`theme/keycloak.ext/login/`**
+판단 기준은 "테마를 바꾸면 같이 바뀌어야 하는가"다.
+Yes 이면 `theme/` (레이아웃, 스킨, Keycloak 표준 화면 오버라이드),
+No 이고 SPI 기능이 항상 필요로 하는 자원이면 `theme-resources/` 다.
 
-Realm에 `keycloak.ext` 테마가 설정되면 Keycloak이 `JarThemeProvider`를 통해
-`theme/keycloak.ext/login/` 경로를 자동으로 탐색한다.
-Keycloak 내장 로그인 플로우(login, register 등)가 렌더링할 파일을 이 경로에서 찾으며,
-없으면 부모 테마(`keycloak` base)로 폴백한다.
-이 경로의 파일은 기존 Keycloak 화면을 교체(override)하는 용도이므로
-파일명이 Keycloak 표준 파일명과 일치해야 한다.
+**`theme/keycloak.ext/`**
 
-**`theme-resources/templates/`**
+Realm에 `keycloak.ext` 테마가 설정되면 Keycloak이 `JarThemeProvider`를 통해 이 경로를 탐색한다.
+Keycloak 내장 플로우(login, register 등)가 렌더링할 파일을 여기서 찾고,
+없으면 부모 테마(`parent=base`)로 폴백한다.
+기존 화면을 교체(override)하는 용도이므로 파일명이 Keycloak 표준 파일명과 일치해야 한다.
 
-`ThemeResourceProvider` SPI가 담당하는 경로로, Keycloak 테마 엔진의 자동 탐색 대상이 아니다.
-이 SPI의 Authenticator/RequiredAction이 `context.form().createForm("파일명.ftl")`으로
-명시적으로 호출할 때만 렌더링된다.
-Keycloak에 없는 새 화면(약관 동의, 휴면 재활성화 등)은 모두 이 경로에 추가한다.
+**`theme-resources/`**
 
-신규 화면은 반드시 `theme-resources/templates/`에 추가한다.
-`theme/keycloak.ext/login/`에 넣어도 Keycloak 내장 플로우가 자동으로 연결하지 않으므로
-Java 코드 없이는 렌더링되지 않는다.
+`ThemeResourceProvider` SPI가 담당하며 모든 테마에 병합된다.
+이 SPI가 새로 만든 화면(약관 동의, 휴면 재활성화 등)은 Keycloak 표준 파일명이 아니므로
+Authenticator/RequiredAction/RealmResource가 `context.form().createForm("파일명.ftl")` 로
+명시적으로 호출해야 렌더링된다.
+
+신규 커스텀 화면은 `theme-resources/templates/` 에 추가한다.
+`theme/keycloak.ext/login/` 에 넣으면 그 테마를 선택한 realm에서만 보이고,
+Keycloak 내장 플로우가 자동으로 연결해주지도 않는다.
 
 ### 테마 구조
 
 | 경로 | 용도 |
 |------|------|
 | `theme/keycloak.ext/login/` | 로그인 플로우 FTL (Keycloak 기본 템플릿 오버라이드) |
-| `theme/keycloak.ext/email/` | 이메일 텍스트 번들 |
-| `theme-resources/templates/` | 커스텀 SPI에서 사용하는 FTL (createForm()으로 지정) |
-| `theme-resources/templates/html/` | HTML 이메일 템플릿 |
+| `theme/keycloak.ext/login/resources/` | CSS / JS / 이미지 |
+| `theme/keycloak.ext/login/messages/` | Keycloak 표준 메시지 키 재정의 (다국어) |
+| `theme/keycloak.ext/email/` | Keycloak 표준 이메일 오버라이드 (`html/`, `text/`, `messages/`) |
+| `theme/keycloak-dark.ext/login/` | 다크 테마 (`parent=keycloak.ext`, `kcThemeMode=dark` 만 재정의) |
+| `theme/keycloak-ai.ext/login/` | AI 테마 (`parent=keycloak.ext`). 로그인과 그 링크로 이어지는 화면(아이디/비밀번호 찾기, 회원가입)을 분할 레이아웃(`split-layout.ftl`)으로 그리고, 나머지는 카드(`card-layout.ftl`)로 그린다. 적용 화면은 `kcAiSplitTemplates` 로 정한다. 컨트롤 크기는 keycloak.ext 를 따른다 |
+| `theme-resources/templates/` | 커스텀 SPI 화면 FTL (`createForm()` 으로 지정) |
+| `theme-resources/templates/html/`, `text/` | SPI가 발송하는 커스텀 이메일 템플릿 |
+| `theme-resources/messages/` | 커스텀 화면 메시지 번들 (ko, en) |
+| `theme-resources/terms/{버전}/{로케일}/` | 약관 원문 HTML |
+
+`theme-resources/terms/` 는 Keycloak 규약 폴더가 아니다.
+Keycloak은 `templates/`, `resources/`, `messages/` 만 인식하며,
+약관 원문은 `TermsContentLoader` 가 클래스패스에서 직접 읽는다.
 
 ### 주요 FTL 파일
 
@@ -615,10 +690,13 @@ Java 코드 없이는 렌더링되지 않는다.
 
 | 파일 | 용도 |
 |------|------|
-| `terms-consent.ftl` | 이용약관 동의 (TermsConsentAuthenticator) |
+| `terms-consent.ftl` | 이용약관 동의 (TermsConsentReqiredAction) |
+| `login-otp-code.ftl` | 로그인 OTP 코드 입력 (OtpAuthenticator) |
 | `login-reset-password-otp.ftl` | 비밀번호 재설정 OTP (PasswordResetAuthenticator) |
+| `account-dormant.ftl` | 휴면 계정 안내 (DormantAccountAuthenticator) |
 | `account-reactivation.ftl` | 휴면 재활성화 코드 입력 |
-| `username-find.ftl` | 아이디 찾기 |
+| `account-pending-delete.ftl` | 탈퇴 유예 계정 안내 |
+| `username-find.ftl` | 아이디 찾기 (UsernameFindResource) |
 
 ### Tailwind CSS 빌드 흐름
 
@@ -627,7 +705,8 @@ input.css  →  (tailwindcss)  →  output.css  →  JAR 패키징
 ```
 
 - `input.css`: Tailwind 지시자 + 커스텀 컴포넌트 (`@layer components`)
-- `output.css`: minified CSS (~13KB), FTL에서 `<link>` 로드
+- `output.css`: minified CSS (~64KB), `theme.properties` 의 `styles` 로 로드
+- `fallback.css`: output.css 로드 실패 시 최소 스타일
 - Maven 빌드 시 자동 실행, CSS 단독 변경은 `npm run build`
 
 **CSS 변경 시 캐시 무효화**
@@ -648,11 +727,17 @@ themeVersion은 mvn package 빌드 시 output.css의 SHA-1 해시로 자동 치�
 빌드 후 실제 값은 다음 파일에서 확인할 수 있습니다.
 target/classes/theme/keycloak.ext/login/theme.properties
 
+**디자인 토큰**
+
+색은 `input.css` 의 `:root`(라이트)와 `html.dark`(다크) 변수에 한 번만 정의하고,
+컴포넌트는 `text-fg`, `bg-surface`, `border-line`, `text-danger` 같은 의미 이름만 쓴다.
+`tailwind.config.js` 가 변수를 Tailwind 색으로 노출하므로 다크 규칙을 컴포넌트마다 쓸 필요가 없다.
+색을 바꾸려면 변수 값 한 곳만 고친다. 토큰 목록과 규칙은 `.claude/conventions/07-theme-css.md` 를 따른다.
+
 **커스텀 CSS 클래스** (`input.css` `@layer components` 정의)
 
 | 클래스 | 용도 |
 |--------|------|
-| `.kc-container` | 로그인 컨테이너 전체 래퍼 |
 | `.kc-card` | 로그인 카드 박스 |
 | `.kc-input` | 입력 필드 |
 | `.kc-btn-primary` | 주요 버튼 |
@@ -664,12 +749,28 @@ target/classes/theme/keycloak.ext/login/theme.properties
 1. `theme-resources/templates/`에 FTL 파일 작성
 2. Authenticator에서 `context.form().createForm("파일명.ftl")` 호출
 3. 필요한 변수는 `context.form().setAttribute("키", 값)` 으로 전달
-4. 메시지 키는 `theme/keycloak.ext/login/messages/messages_ko.properties`에 추가
+4. 메시지 키는 `theme-resources/messages/messages_ko.properties` (+ `_en`)에 추가
 
 ### 메시지 번들
 
-`theme/keycloak.ext/login/messages/messages_ko.properties` —
-FTL에서 `${msg("키")}` 또는 `${msg("키", 파라미터)}` 로 참조
+FTL에서 `${msg("키")}` 또는 `${msg("키", 파라미터)}` 로 참조한다. 번들이 두 곳이므로 용도를 구분한다.
+
+| 위치 | 담는 키 | 로케일 |
+|------|---------|--------|
+| `theme-resources/messages/` | 이 SPI가 만든 커스텀 화면 키 | ko, en |
+| `theme/keycloak.ext/login/messages/` | Keycloak 표준 키 재정의 | 다국어 |
+| `theme/keycloak.ext/email/messages/` | 이메일 제목/본문 키 | 다국어 |
+
+같은 키가 양쪽에 있으면 `theme/` 쪽이 이긴다.
+현재 `backToLogin`, `doCancel`, `phoneNumber`, `registerTitle`, `termsTitle` 5개가 중복이고,
+이 중 값이 실제로 다른 것은 `termsTitle` 하나다
+(`theme-resources` = "약관 및 개인정보 수집·이용 동의", `theme` = "이용 약관").
+커스텀 화면인 `terms-consent.ftl` 에서도 `theme` 쪽 값이 표시되므로,
+문구를 바꾸려면 `theme/keycloak.ext/login/messages/` 를 수정해야 한다.
+
+`TermsChangeNotifier.sendSms()` 는 예외적으로
+`ResourceBundle.getBundle("theme-resources/messages/messages")` 로 번들을 직접 로드한다.
+SMS는 `EmailTemplateProvider` 같은 테마 기반 렌더링 경로가 없기 때문이다.
 
 ---
 
@@ -706,17 +807,20 @@ FTL에서 `${msg("키")}` 또는 `${msg("키", 파라미터)}` 로 참조
 | POST | `/send-code` | 이메일/SMS 인증 코드 발송 |
 | POST | `/verify-code` | 인증 코드 검증 |
 
-제한: 30분 내 최대 5회, TTL 300초
+제한: 30분 내 최대 5회, TTL `OTP_CODE_LIFESPAN_SECONDS` 환경변수 값 (기본 180초)
 
 **RateLimitAdminResource**
 
 | 메서드 | 경로 | 인증 | 설명 |
 |--------|------|------|------|
 | GET | `/locked` | Bearer 토큰 + realm-management `manage-users` role | 현재 realm에서 락 걸린 항목 목록 |
-| POST | `/reset` | 위와 동일 | `{"type": "pwreset\|register\|userfind\|profile", "identifier": ...}`로 특정 항목 해제 |
+| POST | `/reset` | 위와 동일 | `{"type": "pwreset\|register\|userfind\|profile\|otp", "identifier": ...}`로 특정 항목 해제 |
 
-`type`이 `pwreset`/`profile`이면 `identifier`는 username(내부에서 userId로 변환).
+`type`이 `pwreset`/`profile`/`otp`면 `identifier`는 username(내부에서 userId로 변환).
 `register`/`userfind`면 `identifier`는 email 또는 전화번호 원본값.
+
+`otp`는 로그인 OTP(`OtpAuthenticator`)의 잠금이다. userId 기준으로 집계되므로
+`pwreset`/`profile`과 같은 변환 경로를 탄다.
 
 호출 계정은 master가 아니라 **대상 realm(cnap 등)에 속한 사용자**여야 한다.
 
@@ -827,8 +931,10 @@ KC_LOG_LEVEL: debug   # info / debug / trace
 | 항목 | 변경 위치 |
 |------|-----------|
 | 휴면 전환 기간 | Admin Console → User Federation → 설정 탭 |
-| OTP 코드 길이·TTL | Admin Console → Authentication → OTP Authenticator 설정 |
-| SMS API 연동 정보 | Admin Console → Authentication → OTP Authenticator 설정 |
+| 로그인 OTP 코드 길이 | Admin Console → Authentication → OTP Authenticator 설정 (`Code length`) |
+| OTP 코드 TTL (4개 기능 공통) | `OTP_CODE_LIFESPAN_SECONDS` 환경 변수 |
+| Rate limit 시도 횟수·잠금 시간·캐시 유지 시간 | `RATE_LIMIT_MAX_ATTEMPTS` / `RATE_LIMIT_LOCKOUT_MINUTES` / `RATE_LIMIT_CACHE_LIFESPAN_MINUTES` 환경 변수 |
+| SMS API 연동 정보 | `SMS_PROVIDER` 등 환경 변수 (설치 가이드 1.3) |
 | SMTP 서버 | Admin Console → Realm Settings → Email |
 | IDP Client ID/Secret | Admin Console → Identity Providers → 각 IDP |
 | 운영 모드 전환 | `compose.yaml` `command: start --optimized` (현재 `start-dev`) |
@@ -868,30 +974,6 @@ ${((termsServiceContent)!"")?no_esc}
 **적용 위치**: [terms-consent.ftl](https://github.com/cnapcloud/keycloak-extension-spi/blob/main/src/main/resources/theme-resources/templates/terms-consent.ftl)
 내 모든 약관 content 출력 표현식 (`termsServiceContent`, `termsPrivacyRequiredContent`,
 `termsPrivacyOptionalContent`, `termsMarketingContent`).
-
-### CSS 변경 후 브라우저에 반영되지 않는 문제
-
-**증상**: `mvn package` 및 재배포 후에도 스타일 변경 사항이 브라우저에 반영되지 않는다.
-
-**원인**: 브라우저가 이전 `output.css`를 캐시하고 있어 새 파일을 요청하지 않는다.
-`output.css`는 `.gitignore`에 등록되어 있어 빌드 시 생성되며, URL이 동일하면 캐시를 그대로 사용한다.
-
-**해결**: `template.ftl`에서 CSS URL에 `?v={themeVersion}` 쿼리스트링을 추가하여 캐시를 무효화한다.
-
-```freemarker
-<link href="${url.resourcesPath}/${style}?v=${properties.themeVersion!''}" rel="stylesheet" />
-```
-
-`theme.properties`에 버전을 정의하고, CSS 변경 시마다 값을 올린다.
-
-```properties
-themeVersion=26.5.2-3
-```
-
-배포 버전이 바뀌면 URL이 달라지므로 브라우저가 새 파일을 강제로 요청한다.
-
-**관련 파일**: [template.ftl](https://github.com/cnapcloud/keycloak-extension-spi/blob/main/src/main/resources/theme/keycloak.ext/login/template.ftl),
-[theme.properties](https://github.com/cnapcloud/keycloak-extension-spi/blob/main/src/main/resources/theme/keycloak.ext/login/theme.properties)
 
 ### unmanagedAttributePolicy와 UserModel 접근
 
