@@ -150,7 +150,7 @@ API_SERVER_IP="<VIP 또는 MASTER01_IP>"
 
 ```bash
 # master-1 에서 실행
-sudo curl -sfL https://get.K3s.io | sh -s - server \
+sudo curl -sfL https://get.k3s.io | sh -s - server \
   --cluster-init \
   --tls-san=$API_SERVER_IP \
   --disable=traefik \
@@ -169,7 +169,7 @@ sudo curl -sfL https://get.K3s.io | sh -s - server \
   --kubelet-arg=image-gc-low-threshold=70
 
 # 토큰 조회 (master-2, master-3 조인 시 사용)
-sudo cat /var/lib/rancher/K3s/server/node-token
+sudo cat /var/lib/rancher/k3s/server/node-token
 # 예: K10ea6ad1b45...::server:7604d858...
 ```
 
@@ -179,7 +179,7 @@ sudo cat /var/lib/rancher/K3s/server/node-token
 
 ```bash
 # master-2, master-3 각각에서 실행
-sudo curl -sfL https://get.K3s.io | K3s_TOKEN="<MASTER01_TOKEN>" sh -s - server \
+sudo curl -sfL https://get.k3s.io | K3S_TOKEN="<MASTER01_TOKEN>" sh -s - server \
   --server https://$API_SERVER_IP:6443 \
   --disable=traefik \
   --disable=servicelb \
@@ -200,43 +200,43 @@ sudo curl -sfL https://get.K3s.io | K3s_TOKEN="<MASTER01_TOKEN>" sh -s - server 
 조인 완료 후 master-1에서 etcd 멤버 목록을 확인합니다:
 
 ```bash
-sudo K3s kubectl get nodes
+sudo k3s kubectl get nodes
 ```
 
 출력 예시:
 
 ```
 NAME       STATUS   ROLES                       AGE   VERSION
-master-1   Ready    control-plane,etcd          44h   v1.34.5+K3s1
-master-2   Ready    control-plane,etcd          43h   v1.34.5+K3s1
-master-3   Ready    control-plane,etcd          43h   v1.34.5+K3s1
+master-1   Ready    control-plane,etcd          44h   v1.34.5+k3s1
+master-2   Ready    control-plane,etcd          43h   v1.34.5+k3s1
+master-3   Ready    control-plane,etcd          43h   v1.34.5+k3s1
 ```
 
 #### 2.1.3 etcd 스냅샷 보관 설정
 
-모든 마스터 노드 조인 완료 후 스냅샷 보관 설정을 적용합니다. K3s는 기본 **6시간마다 자동 스냅샷**을 생성하고 **5개**를 보관합니다. 스냅샷 파일은 `/var/lib/rancher/K3s/server/db/snapshots/`에 저장되며 파일당 수십~수백 MB에 달합니다.
+모든 마스터 노드 조인 완료 후 스냅샷 보관 설정을 적용합니다. K3s는 기본 **6시간마다 자동 스냅샷**을 생성하고 **5개**를 보관합니다. 스냅샷 파일은 `/var/lib/rancher/k3s/server/db/snapshots/`에 저장되며 파일당 수십~수백 MB에 달합니다.
 
 **모든 Master 노드**에서 실행합니다:
 
 ```bash
-sudo tee -a /etc/rancher/K3s/config.yaml <<'EOF'
+sudo tee -a /etc/rancher/k3s/config.yaml <<'EOF'
 
 # etcd 스냅샷 보관 설정
 etcd-snapshot-retention: 3
 etcd-snapshot-schedule-cron: "0 */6 * * *"
 EOF
 
-sudo systemctl restart K3s
+sudo systemctl restart k3s
 ```
 
 설정 적용 확인:
 
 ```bash
 # 현재 스냅샷 목록
-sudo K3s etcd-snapshot ls
+sudo k3s etcd-snapshot ls
 
 # 스냅샷 디렉터리 크기 확인
-sudo du -sh /var/lib/rancher/K3s/server/db/snapshots/
+sudo du -sh /var/lib/rancher/k3s/server/db/snapshots/
 ```
 
 | 파라미터 | 기본값 | 운영 설정 | 이유 |
@@ -244,12 +244,123 @@ sudo du -sh /var/lib/rancher/K3s/server/db/snapshots/
 | `etcd-snapshot-retention` | `5` | `3` | 보관 수 축소로 디스크 절약 |
 | `etcd-snapshot-schedule-cron` | `0 */6 * * *` | `0 */6 * * *` | 기본값 유지 |
 
+#### 2.1.4 API 서버 감사 로그 설정
+
+K3s API 서버는 기본적으로 감사 로그(audit log)를 남기지 않습니다. 감사 로그가 없으면 파드 생성, `exec`, 권한 변경 같은 요청이 누구에게서 왔는지(사용자 또는 서비스어카운트, userAgent, 출발지 IP) 사후에 확인할 수 없습니다. 클러스터를 운영에 투입하기 전에 모든 마스터 노드에 적용합니다.
+
+**모든 Master 노드**에서 실행합니다. 정책 파일을 먼저 만들고, 그다음 `config.yaml`에 옵션을 추가합니다. 정책 파일이 없거나 문법이 틀리면 API 서버가 기동하지 않습니다.
+
+```bash
+sudo mkdir -p /var/log/k3s-audit
+
+sudo tee /etc/rancher/k3s/audit-policy.yaml <<'EOF'
+apiVersion: audit.k8s.io/v1
+kind: Policy
+omitStages:
+  - "RequestReceived"
+rules:
+  # 시스템 컴포넌트의 반복 조회와 헬스체크는 기록하지 않음
+  - level: None
+    users: ["system:kube-proxy", "system:kube-scheduler", "system:kube-controller-manager"]
+    verbs: ["get", "list", "watch"]
+  - level: None
+    userGroups: ["system:nodes"]
+    verbs: ["get", "list", "watch"]
+  - level: None
+    nonResourceURLs: ["/healthz*", "/readyz*", "/livez*", "/version", "/metrics"]
+  - level: None
+    resources:
+      - group: ""
+        resources: ["events"]
+      - group: "coordination.k8s.io"
+        resources: ["leases"]
+  # Secret, ConfigMap, 토큰 요청은 값이 로그에 남지 않도록 메타데이터만 기록
+  - level: Metadata
+    resources:
+      - group: ""
+        resources: ["secrets", "configmaps", "serviceaccounts/token"]
+      - group: "authentication.k8s.io"
+        resources: ["tokenreviews"]
+  # 파드 생성/수정/삭제, exec, 권한 변경은 요청 본문까지 기록
+  - level: RequestResponse
+    verbs: ["create", "update", "patch", "delete"]
+    resources:
+      - group: ""
+        resources: ["pods", "pods/exec", "pods/attach", "pods/portforward"]
+      - group: "rbac.authorization.k8s.io"
+        resources: ["roles", "rolebindings", "clusterroles", "clusterrolebindings"]
+  # 그 외 모든 요청은 메타데이터(누가, 언제, 무엇을, 어디서)만 기록
+  - level: Metadata
+EOF
+```
+
+`config.yaml`에 API 서버 옵션을 추가합니다. 수정 전에 백업해 두면, 기동에 실패했을 때 되돌릴 수 있습니다.
+
+```bash
+sudo cp /etc/rancher/k3s/config.yaml /etc/rancher/k3s/config.yaml.bak
+
+sudo tee -a /etc/rancher/k3s/config.yaml <<'EOF'
+
+# API 서버 감사 로그
+kube-apiserver-arg:
+  - "audit-policy-file=/etc/rancher/k3s/audit-policy.yaml"
+  - "audit-log-path=/var/log/k3s-audit/audit.log"
+  - "audit-log-maxage=30"
+  - "audit-log-maxbackup=10"
+  - "audit-log-maxsize=100"
+EOF
+```
+
+`config.yaml`에 `kube-apiserver-arg:` 키가 이미 있다면 키를 중복 선언하지 말고 기존 목록에 위 항목을 추가합니다. 같은 키를 두 번 쓰면 뒤의 값만 적용되어 기존 옵션이 사라질 수 있습니다.
+
+마스터 노드를 **한 대씩** 재시작합니다. 한 대가 정상으로 돌아온 것을 확인한 뒤 다음 노드로 넘어갑니다. API 서버 앞에 VIP나 로드밸런서가 있으면 그동안에도 API 요청이 중단되지 않고, `API_SERVER_IP`가 특정 Master IP라면 해당 노드를 재시작하는 동안 그 주소로 보내는 요청은 잠시 실패합니다.
+
+```bash
+sudo systemctl restart k3s
+
+# 재시작 후 노드가 Ready 로 돌아왔는지 확인한 뒤 다음 Master 로 진행
+sudo k3s kubectl get nodes
+```
+
+로그가 쌓이는지 확인합니다:
+
+```bash
+sudo ls -l /var/log/k3s-audit/
+
+# 최근 요청 확인 (jq 가 없으면 sudo apt-get install -y jq)
+sudo tail -n 3 /var/log/k3s-audit/audit.log \
+  | jq -c '{user: .user.username, verb: .verb, uri: .requestURI, agent: .userAgent, ip: .sourceIPs[0]}'
+```
+
+사고 조사에 자주 쓰는 조회 예시입니다.
+
+```bash
+# 파드를 누가 만들었는가 (시각, 사용자, userAgent, 출발지 IP)
+sudo jq -c 'select(.verb=="create" and .objectRef.resource=="pods" and .stage=="ResponseComplete")
+  | {time: .requestReceivedTimestamp, user: .user.username, agent: .userAgent, ip: .sourceIPs[0],
+     ns: .objectRef.namespace, name: (.objectRef.name // .responseObject.metadata.name)}' \
+  /var/log/k3s-audit/audit.log
+
+# 파드에 exec 한 요청
+sudo jq -c 'select(.objectRef.subresource=="exec")
+  | {time: .requestReceivedTimestamp, user: .user.username, ip: .sourceIPs[0], pod: .objectRef.name}' \
+  /var/log/k3s-audit/audit.log
+```
+
+| 파라미터 | 기본값 | 운영 설정 | 이유 |
+|----------|--------|-----------|------|
+| `audit-log-maxage` | `0` (제한 없음) | `30` | 30일이 지난 로그 파일 삭제 |
+| `audit-log-maxbackup` | `0` (제한 없음) | `10` | 순환된 로그 파일 보관 개수 제한 |
+| `audit-log-maxsize` | `0` (제한 없음) | `100` (MB) | 파일이 100MB에 도달하면 순환 |
+
+위 설정에서 노드당 감사 로그의 최대 용량은 약 1.1GB(100MB × 11개)입니다. 감사 로그는 각 마스터 노드의 로컬 디스크에만 남기 때문에, 노드가 침해되면 로그도 지워질 수 있습니다. 운영 환경에서는 Loki 같은 외부 로그 저장소로 `/var/log/k3s-audit/audit.log`를 수집하는 구성을 함께 권장합니다.
+
 ### 2.2 Worker Node 조인
 
 각 워커 노드(3개)에서 아래 명령어를 실행합니다. (TOKEN을 환경에 맞게 수정)
 
 ```bash
-sudo curl -sfL https://get.K3s.io | K3s_TOKEN="<MASTER01_TOKEN>" sh -s - agent \
+sudo curl -sfL https://get.k3s.io | K3S_TOKEN="<MASTER01_TOKEN>" sh -s - agent \
   --server https://$API_SERVER_IP:6443 \
   --kubelet-arg=kube-reserved=cpu=200m,memory=256Mi \
   --kubelet-arg=system-reserved=cpu=200m,memory=256Mi \
@@ -266,7 +377,7 @@ sudo curl -sfL https://get.K3s.io | K3s_TOKEN="<MASTER01_TOKEN>" sh -s - agent \
 
 ```bash
 mkdir -p ~/.kube
-sudo cp /etc/rancher/K3s/K3s.yaml ~/.kube/config
+sudo cp /etc/rancher/k3s/k3s.yaml ~/.kube/config
 sudo chown $USER:$USER ~/.kube/config
 
 # 환경 변수 및 자동 완성 적용
@@ -320,12 +431,12 @@ kubectl get nodes
 
 ```
 NAME       STATUS   ROLES                  AGE   VERSION
-master-1   Ready    control-plane,etcd     44h   v1.34.5+K3s1
-master-2   Ready    control-plane,etcd     43h   v1.34.5+K3s1
-master-3   Ready    control-plane,etcd     43h   v1.34.5+K3s1
-worker-1   Ready    <none>                 23h   v1.34.5+K3s1
-worker-2   Ready    <none>                 23h   v1.34.5+K3s1
-worker-3   Ready    <none>                 22h   v1.34.5+K3s1
+master-1   Ready    control-plane,etcd     44h   v1.34.5+k3s1
+master-2   Ready    control-plane,etcd     43h   v1.34.5+k3s1
+master-3   Ready    control-plane,etcd     43h   v1.34.5+k3s1
+worker-1   Ready    <none>                 23h   v1.34.5+k3s1
+worker-2   Ready    <none>                 23h   v1.34.5+k3s1
+worker-3   Ready    <none>                 22h   v1.34.5+k3s1
 ```
 
 ## 3. NFS 서버 설치
@@ -604,7 +715,7 @@ curl http://test.cnapcloud.com
 ## 7. 메트릭 설정 (Prometheus 연동)
 
 K3s 내장 etcd 및 kube-scheduler의 메트릭을 Prometheus가 수집할 수 있도록 노출합니다.
-자동 프로저닝이나 초기 설치에 `--K3s-extra-args`에 메트릭 설정을 포함한 경우는 **7.2는 스킵**합니다.
+자동 프로저닝이나 초기 설치에 `--k3s-extra-args`에 메트릭 설정을 포함한 경우는 **7.2는 스킵**합니다.
 
 ```
 --etcd-expose-metrics
@@ -615,12 +726,12 @@ K3s 내장 etcd 및 kube-scheduler의 메트릭을 Prometheus가 수집할 수 �
 ### 7.1 etcd 멤버 확인
 
 ```bash
-sudo K3s kubectl get nodes
+sudo k3s kubectl get nodes
 ```
 
 ### 7.2 메트릭 노출 설정
 
-수동으로 적용할 경우 `/etc/rancher/K3s/config.yaml`에 추가 후 재시작합니다.
+수동으로 적용할 경우 `/etc/rancher/k3s/config.yaml`에 추가 후 재시작합니다.
 
 ```yaml
 etcd-expose-metrics: true
@@ -630,7 +741,7 @@ kube-scheduler-arg:
 ```
 
 ```bash
-sudo systemctl restart K3s
+sudo systemctl restart k3s
 ```
 
 > **포트**: etcd 메트릭 **2381**, kube-scheduler 메트릭 **10259** (HTTPS)
@@ -690,8 +801,8 @@ kubectl get ingress
 df -h
 
 # K3s 데이터 디렉터리별 사용량
-sudo du -sh /var/lib/rancher/K3s/server/db/snapshots/   # etcd 스냅샷
-sudo du -sh /var/lib/rancher/K3s/agent/containerd/       # 컨테이너 이미지/레이어
+sudo du -sh /var/lib/rancher/k3s/server/db/snapshots/   # etcd 스냅샷
+sudo du -sh /var/lib/rancher/k3s/agent/containerd/       # 컨테이너 이미지/레이어
 sudo du -sh /var/log/pods/                               # 컨테이너 로그 심볼릭 링크
 
 # journald 사용량
@@ -704,13 +815,13 @@ kubelet image GC가 자동 정리하지만 수동으로 즉시 정리가 필요�
 
 ```bash
 # 미사용 이미지 전체 삭제
-sudo K3s crictl rmi --prune
+sudo k3s crictl rmi --prune
 
 # 현재 이미지 목록 확인
-sudo K3s crictl images
+sudo k3s crictl images
 
 # 현재 실행 중인 컨테이너 확인
-sudo K3s crictl ps
+sudo k3s crictl ps
 ```
 
 ### 9.3 디스크 설정 전체 요약
@@ -757,14 +868,14 @@ sudo K3s crictl ps
 
 ## 부록 A. kubelet 파라미터 설치 후 적용
 
-설치 후 kubelet 파라미터를 변경해야 하는 경우 `/etc/rancher/K3s/config.yaml`에 추가하고 재시작합니다.
+설치 후 kubelet 파라미터를 변경해야 하는 경우 `/etc/rancher/k3s/config.yaml`에 추가하고 재시작합니다.
 Master와 Worker 모두 동일하게 적용하며, `kube-reserved` 값과 재시작 커맨드만 다릅니다.
 
 > Master: `kube-reserved=cpu=500m,memory=1Gi` — 컨트롤 플레인 컴포넌트(etcd, API server, scheduler 등)가 함께 동작하므로 더 많이 예약
 > Worker: `kube-reserved=cpu=200m,memory=256Mi` — 워크로드(pod)만 실행하므로 예약량 축소
 
 ```bash
-sudo tee -a /etc/rancher/K3s/config.yaml <<'EOF'
+sudo tee -a /etc/rancher/k3s/config.yaml <<'EOF'
 
 kubelet-arg:
   - "kube-reserved=cpu=500m,memory=1Gi"    # master: 500m/1Gi | worker: 200m/256Mi
@@ -777,9 +888,9 @@ kubelet-arg:
 EOF
 
 # master
-sudo systemctl restart K3s
+sudo systemctl restart k3s
 # worker
-sudo systemctl restart K3s-agent
+sudo systemctl restart k3s-agent
 ```
 
 > 16GB 노드의 경우 `system-reserved`를 `memory=512Mi`, `eviction-hard`를 `memory.available<1Gi`로 변경합니다.
@@ -787,7 +898,7 @@ sudo systemctl restart K3s-agent
 설정 적용 확인:
 
 ```bash
-sudo cat /proc/$(pgrep -f "K3s server")/cmdline | tr '\0' '\n' | grep kubelet
+sudo cat /proc/$(pgrep -f "k3s server")/cmdline | tr '\0' '\n' | grep kubelet
 ```
 
 **kubelet 기본값과 운영 설정 비교**

@@ -183,7 +183,7 @@ WORKER03_IP="192.168.0.203"
 
 METALLB_IP_RANGE="192.168.0.220-192.168.0.230"
 
-K3s_VERSION=""   # 비워두면 최신 stable
+K3S_VERSION=""   # 비워두면 최신 stable
 
 DOMAIN="cnapcloud.com"
 ```
@@ -196,10 +196,10 @@ DOMAIN="cnapcloud.com"
 bash provision/run-all.sh
 ```
 
-완료 후 kubeconfig가 `~/.kube/K3s-config`에 저장됩니다.
+완료 후 kubeconfig가 `~/.kube/k3s-config`에 저장됩니다.
 
 ```bash
-export KUBECONFIG=~/.kube/K3s-config
+export KUBECONFIG=~/.kube/k3s-config
 kubectl get nodes
 ```
 
@@ -251,7 +251,7 @@ bash provision/scripts/02-master-init.sh
 ```
 
 - 노드 RAM을 자동 감지하여 kubelet 예약 리소스 결정
-- kubeconfig를 `~/.kube/K3s-config`에 자동 저장
+- kubeconfig를 `~/.kube/k3s-config`에 자동 저장
 
 | RAM | kube-reserved | system-reserved | eviction-hard |
 |-----|--------------|-----------------|---------------|
@@ -281,7 +281,7 @@ bash provision/scripts/03-master-join.sh
 
 ### 6.4 etcd 스냅샷 보관 설정
 
-모든 마스터 노드 조인 완료 후 스냅샷 보관 설정을 적용합니다. K3s는 기본 **6시간마다 자동 스냅샷**을 생성하고 **5개**를 보관합니다. 스냅샷 파일은 `/var/lib/rancher/K3s/server/db/snapshots/`에 저장되며 파일당 수십~수백 MB에 달합니다.
+모든 마스터 노드 조인 완료 후 스냅샷 보관 설정을 적용합니다. K3s는 기본 **6시간마다 자동 스냅샷**을 생성하고 **5개**를 보관합니다. 스냅샷 파일은 `/var/lib/rancher/k3s/server/db/snapshots/`에 저장되며 파일당 수십~수백 MB에 달합니다.
 
 보관 개수는 `hosts.env`의 `ETCD_SNAPSHOT_RETENTION` 변수로 조정합니다 (기본값: `3`).
 
@@ -297,10 +297,10 @@ bash provision/scripts/05-post-setup.sh
 
 ```bash
 # 현재 스냅샷 목록
-sudo K3s etcd-snapshot ls
+sudo k3s etcd-snapshot ls
 
 # 스냅샷 디렉터리 크기 확인
-sudo du -sh /var/lib/rancher/K3s/server/db/snapshots/
+sudo du -sh /var/lib/rancher/k3s/server/db/snapshots/
 ```
 
 | 파라미터 | 기본값 | 운영 설정 | 이유 |
@@ -330,7 +330,7 @@ bash provision/scripts/04-worker-join.sh
 
 ### 6.6 Post-setup
 
-kubeconfig 설정, master taint, 클러스터 상태 확인을 수행합니다.
+kubeconfig 설정, master taint, etcd 스냅샷 보관 설정(6.4), API 서버 감사 로그 설정(6.8), 클러스터 상태 확인을 수행합니다.
 
 ```bash
 bash provision/scripts/05-post-setup.sh
@@ -340,12 +340,12 @@ bash provision/scripts/05-post-setup.sh
 
 ```
 NAME       STATUS   ROLES                       AGE   VERSION
-master01   Ready    control-plane,etcd,master   5m    v1.34.4+K3s1
-master02   Ready    control-plane,etcd,master   4m    v1.34.4+K3s1
-master03   Ready    control-plane,etcd,master   4m    v1.34.4+K3s1
-worker01   Ready    <none>                      3m    v1.34.4+K3s1
-worker02   Ready    <none>                      3m    v1.34.4+K3s1
-worker03   Ready    <none>                      3m    v1.34.4+K3s1
+master01   Ready    control-plane,etcd,master   5m    v1.34.4+k3s1
+master02   Ready    control-plane,etcd,master   4m    v1.34.4+k3s1
+master03   Ready    control-plane,etcd,master   4m    v1.34.4+k3s1
+worker01   Ready    <none>                      3m    v1.34.4+k3s1
+worker02   Ready    <none>                      3m    v1.34.4+k3s1
+worker03   Ready    <none>                      3m    v1.34.4+k3s1
 ```
 
 ### 6.7 Addon 설치
@@ -362,18 +362,59 @@ bash provision/scripts/06-addons.sh
 | MetalLB | 0.14.9 | LoadBalancer IP 할당 (`METALLB_IP_RANGE`) |
 | Nginx Ingress | 4.14.1 | 외부 트래픽 라우팅 |
 
+### 6.8 API 서버 감사 로그 설정
+
+K3s API 서버는 기본적으로 감사 로그를 남기지 않습니다. 감사 로그가 없으면 파드 생성, `exec`, 권한 변경 같은 요청의 주체(사용자 또는 서비스어카운트, userAgent, 출발지 IP)를 사후에 확인할 수 없습니다.
+
+이 설정은 6.6의 `05-post-setup.sh`가 **모든 Master 노드에 자동으로 적용**합니다. 별도로 실행할 스크립트는 없습니다.
+
+```bash
+bash provision/scripts/05-post-setup.sh
+```
+
+각 Master 노드에서 스크립트가 수행하는 작업은 다음과 같습니다.
+
+1. `/var/log/k3s-audit` 디렉터리를 만들고 `/etc/rancher/k3s/audit-policy.yaml`을 작성합니다. 정책 내용은 [k3s-install](k3s-install.md)의 "2.1.4 API 서버 감사 로그 설정"과 같습니다.
+2. `/etc/rancher/k3s/config.yaml`을 `config.yaml.pre-audit`로 백업한 뒤 `kube-apiserver-arg`에 감사 로그 옵션을 추가합니다.
+3. `k3s`를 재시작하고 API 서버의 `/readyz`가 통과할 때까지 기다린 뒤에야 다음 Master 노드로 넘어갑니다. HA 구성에서는 한 번에 한 노드만 재시작하므로 etcd 쿼럼이 유지됩니다.
+4. 재시작 후 API 서버가 준비되지 않으면 `config.yaml`을 백업으로 되돌리고 `k3s`를 다시 시작한 뒤, 스크립트를 오류로 종료합니다.
+
+이미 적용된 노드는 정책 파일과 `config.yaml`이 그대로이면 재시작 없이 건너뜁니다(idempotent). 정책 파일만 달라졌다면 정책을 다시 쓰고 재시작합니다. `config.yaml`에 이미 `kube-apiserver-arg`가 있는데 감사 옵션이 없으면, 기존 목록이 사라지지 않도록 수정하지 않고 경고만 출력합니다. 이 경우 해당 목록에 옵션을 직접 추가한 뒤 재시작합니다.
+
+`hosts.env`에 아래 변수를 선언하면 동작을 바꿀 수 있습니다. 선언하지 않으면 기본값이 쓰입니다.
+
+| 변수 | 기본값 | 설명 |
+|------|--------|------|
+| `AUDIT_LOG_ENABLED` | `true` | `false`로 지정하면 이 단계를 건너뜀 |
+| `AUDIT_LOG_MAXAGE` | `30` | 로그 파일 보관 일수 |
+| `AUDIT_LOG_MAXBACKUP` | `10` | 순환된 로그 파일 보관 개수 |
+| `AUDIT_LOG_MAXSIZE` | `100` | 로그 파일 하나의 최대 크기(MB) |
+
+적용 확인은 로컬 macOS에서 `ssh`로 합니다:
+
+```bash
+source provision/hosts.env
+
+for ip in "${MASTER_IPS[@]}"; do
+  echo "== $ip"
+  ssh -i "$SSH_KEY" "$SSH_USER@$ip" 'sudo ls -l /var/log/k3s-audit/ && sudo tail -n 1 /var/log/k3s-audit/audit.log | head -c 300; echo'
+done
+```
+
+감사 로그를 어떻게 조회하는지(파드를 누가 만들었는지, `exec` 요청 등)는 [k3s-install](k3s-install.md)의 2.1.4에 있습니다. 이미 운영 중인 클러스터에 적용하는 경우에도 같은 스크립트를 실행하면 됩니다. API 서버 앞에 VIP나 로드밸런서가 있으면 Master를 한 대씩 재시작하는 동안에도 API 요청이 중단되지 않고, `API_SERVER_IP`가 특정 Master IP라면 해당 노드를 재시작하는 동안 그 주소로 보내는 요청은 잠시 실패합니다.
+
 ---
 
 ## 7. 설치 확인
 
 ```bash
-export KUBECONFIG=~/.kube/K3s-config
+export KUBECONFIG=~/.kube/k3s-config
 
 # 노드 상태
 kubectl get nodes -o wide
 
 # etcd 멤버 (master01에서)
-ssh ubuntu@192.168.0.101 "sudo K3s etcd-snapshot ls"
+ssh ubuntu@192.168.0.101 "sudo k3s etcd-snapshot ls"
 
 # StorageClass
 kubectl get sc
