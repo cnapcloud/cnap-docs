@@ -3,410 +3,241 @@ title: "Jaeger"
 sidebar_position: 2
 ---
 
-분산 추적(Distributed Tracing) 플랫폼. 마이크로서비스 간 요청 흐름을 추적하고 성능 병목을 시각화합니다.
+분산 추적 플랫폼입니다. 앱이 보낸 trace 를 OpenSearch 에 저장하고 UI 로 조회합니다.
 
-- **버전**: `2.16.0`
-- **Helm Chart 버전**: `jaegertracing/jaeger 4.6.0`
-- **네임스페이스**: `lma`
+- **버전**: `2.23.0`
+- **Helm Chart 버전**: `jaegertracing/jaeger 4.21.0`
+- **네임스페이스**: `observability`
 - **접속 URL**: `https://jaeger.cnapcloud.com` (Keycloak 인증)
-- **의존성**: [OpenSearch](../data-platform/opensearch-cluster.md), [oauth2-proxy](../auth-routing/oauth2-proxy.md)
+- **의존성**: [OpenSearch](../data/opensearch-cluster.md), [OAuth2 Proxy](../edge/oauth2-proxy.md), Prometheus CRD
 
 ---
 
 ## 1. 개요
 
-Jaeger v2는 OpenTelemetry Collector 기반의 단일 바이너리로 동작합니다. v1의 Operator + 분리된 Collector/Query 구조 대신, OTEL Collector 파이프라인 설정으로 수신(receiver) → 처리(processor) → 저장(exporter)을 구성합니다. 트레이스 저장소로 OpenSearch를 사용하며, Query UI는 oauth2-proxy를 통해 Keycloak 인증을 적용합니다.
+Jaeger v2 는 OpenTelemetry Collector 기반의 단일 Deployment 입니다. 함께 배포하는 CronJob 은 다음과 같습니다.
 
-클러스터 내부 앱은 `jaeger.lma.svc` 서비스로 OTLP를 전송하고, 외부에서는 `otlp.cnapcloud.com`(HTTP) / `otel.cnapcloud.com`(gRPC) 인그레스를 통해 전송합니다.
+| CronJob | 일정 (UTC) | 하는 일 |
+|------|------|------|
+| `jaeger-spark` | `0 5 * * *` | 서비스 의존 관계 집계 (Dependencies 화면) |
+| `jaeger-es-index-cleaner` | `0 5 * * *` | 3일이 지난 인덱스 삭제 |
 
 ---
 
 ## 2. 사전 요구사항
 
-- **OpenSearch**: `opensearch-cluster-master.database.svc:9200` 접근 가능 ([opensearch-cluster](../data-platform/opensearch-cluster.md))
-- **oauth2-proxy**: `lma-jaeger-query` Ingress 인증에 사용 ([oauth2-proxy](../auth-routing/oauth2-proxy.md))
-- **DNS**: `jaeger.cnapcloud.com`, `otlp.cnapcloud.com`, `otel.cnapcloud.com` 등록
-- **TLS**: `cnapcloud.com-tls` Secret이 `lma` 네임스페이스에 존재 (cert-manager + reflector가 공통 인프라로 관리)
-- **OpenSearch 호환성 모드**: OpenSearch가 ES 7.10.2 버전으로 응답하도록 설정 완료
-
-OpenSearch 호환성 모드는 `opensearch2/cluster/kustomize/overlays/dev/helm/values.yaml`의 `opensearch.yml`에 아래 설정이 포함되어 있어야 합니다.
-
-```yaml
-compatibility.override_main_response_version: true
-```
+- **OpenSearch 계정**: `jaeger` ([OpenSearch](../data/opensearch-cluster.md) 4.1)
+- **DNS**: `jaeger.cnapcloud.com`. 클러스터 밖에서 trace 를 보낼 때만 `otlp.cnapcloud.com`(HTTP), `otel.cnapcloud.com`(gRPC)
+- **TLS**: `observability` 의 `public-tls`
+- **NetworkPolicy**: `bootstrap/network-policy/observability.yaml` 이 모든 네임스페이스의 4317, 4318 을 허용
 
 ---
 
 ## 3. 디렉터리 구조
 
 ```
-jaeger/
-├── Makefile                                  # 배포 자동화 (pull / preview / apply / delete)
+modules/observability/jaeger/
+├── Makefile
 └── kustomize/
     ├── base/
-    │   ├── kustomization.yaml
-    │   └── helm/
-    │       └── jaeger/                       # jaegertracing/jaeger Helm chart (vendored)
-    └── overlays/
-        └── dev/
-            ├── kustomization.yaml            # generators + resources + patches 구성
-            ├── helm/
-            │   ├── helm-chart.yaml           # HelmChartInflationGenerator
-            │   └── values.yaml               # Jaeger v2 OTEL 파이프라인 및 스토리지 설정
-            ├── patches/
-            │   ├── es-index-cleaner-credentials.yaml  # esIndexCleaner Secret 주입
-            │   ├── spark-credentials.yaml             # spark Secret 주입
-            │   └── spark-fix-null-references.yaml     # spark initContainer (null references 수정)
-            └── resources/
-                ├── jaeger-ingress-query.yaml          # Query UI ingress (Keycloak 인증 포함)
-                ├── jaeger-ingress-oltp.yaml           # OTLP HTTP ingress (otlp.cnapcloud.com)
-                ├── jaeger-ingress-grpc.yaml           # OTLP gRPC ingress (otel.cnapcloud.com)
-                └── opensearch-credentials.yaml        # OpenSearch 인증 Secret
+    │   ├── dashboards/jaeger-overview.json # Grafana 대시보드
+    │   └── helm/jaeger/                   # make pull
+    └── overlays/dev/
+        ├── helm/                          # helm-chart.yaml, values.yaml
+        ├── resources/
+        │   ├── jaeger-ingress-query.yaml  # UI (OAuth2 Proxy 인증)
+        │   ├── jaeger-ingress-otlp.yaml   # OTLP HTTP
+        │   ├── jaeger-ingress-grpc.yaml   # OTLP gRPC
+        │   └── servicemonitor.yaml        # Jaeger 자체(8888)·서비스별(8889) 메트릭
+        └── secrets/sops/opensearch-credentials.enc.env
 ```
 
 ---
 
-## 4. 배포
+## 4. 사전 설정
 
-### 4.1. 패키지 준비
+`values.yaml` 의 항목입니다.
 
-Helm chart를 로컬에 다운로드합니다.
+| 항목 | 값 | 설명 |
+|------|------|------|
+| `userconfig.extensions.jaeger_storage` | `opensearch` | 저장소. `indices.*.replicas` 는 단일 노드라 0 |
+| `storage.type` | `opensearch` | spark job 의 접속 설정 |
+| `storage.elasticsearch.url` | OpenSearch 주소 | index cleaner 가 읽는 값 |
+| `spark.image.tag` | `v0.7.2-opensearch` | OpenSearch 2.x, 3.x 용 |
+| `spark.extraEnv.JAVA_OPTS` | `-Xmx768m` | 지정하지 않으면 기동 실패 |
+
+> **주의**: `otlp`, `otel` Ingress 에는 인증이 없습니다. 신뢰하는 망에서만 DNS 를 등록합니다.
+
+---
+
+## 5. 배포
 
 ```bash
-make pull
+make jaeger    # 저장소 루트에서
 ```
 
-### 4.2. 배포 설정
+---
 
-`kustomize/overlays/dev/helm/values.yaml` — OTEL Collector 파이프라인과 OpenSearch 스토리지를 설정합니다.
+## 6. 설치 후 검증
 
-**OTEL Collector 파이프라인 (`userconfig`)**:
+OTLP 로 두 서비스의 호출 하나를 보내고 조회합니다.
+
+```bash
+NOW=$(date +%s); TID=$(openssl rand -hex 16); A=$(openssl rand -hex 8); B=$(openssl rand -hex 8)
+span() { printf '{"resource":{"attributes":[{"key":"service.name","value":{"stringValue":"%s"}}]},"scopeSpans":[{"spans":[{"traceId":"%s","spanId":"%s",%s"name":"%s","kind":%s,"startTimeUnixNano":"%s000000000","endTimeUnixNano":"%s500000000"}]}]}' "$1" "$TID" "$2" "$3" "$4" "$5" "$NOW" "$NOW"; }
+BODY="{\"resourceSpans\":[$(span test-frontend $A '' checkout 3),$(span test-backend $B "\"parentSpanId\":\"$A\"," charge 2)]}"
+
+kubectl exec -n data opensearch-cluster-master-0 -c opensearch -- \
+  curl -s -H 'Content-Type: application/json' http://jaeger.observability.svc:4318/v1/traces -d "$BODY"
+```
+
+`{"partialSuccess":{}}` 가 나오면 `https://jaeger.cnapcloud.com` 의 Search 에서 `test-backend` 를 조회합니다. API 로는 `/api/v3/services` 를 씁니다.
+
+Dependencies 는 spark job 을 바로 실행해 확인합니다.
+
+```bash
+kubectl -n observability create job --from=cronjob/jaeger-spark jaeger-spark-manual
+kubectl -n observability wait --for=condition=complete job/jaeger-spark-manual --timeout=300s
+kubectl -n observability delete job jaeger-spark-manual
+```
+
+수집·저장·API 지표는 Grafana 의 `Observability` 폴더, `Jaeger Overview` 대시보드에서 확인합니다.
+
+> **참고**: `jaeger_storage_latency` 계열은 초 단위 값에 0~10000 구간을 사용해 분위수가 맞지 않으므로 대시보드는 평균을 표시합니다.
+
+### 서비스별 지표 (Monitor 탭)
+
+`span_metrics` connector 가 수신한 span 을 서비스·작업별 요청 수, 오류, 지연 지표(`traces_span_metrics_*`)로 바꿔 8889 로 노출합니다. UI 의 **Monitor** 탭은 이 지표를 Prometheus(`lma-prometheus`)에서 조회합니다. 앱이 `server` kind span 을 보내면 `https://jaeger.cnapcloud.com/monitor` 에서 서비스를 선택해 확인합니다.
+
+- 설정을 켠 뒤에 수신한 span 만 집계
+- 앱에서 sampling 하면 요청 수도 그만큼 적게 집계
+- 작업 이름에 ID 가 섞이면 series 증가. `aggregation_cardinality_limit: 2000` 으로 제한
+- 지연 histogram 구간이 넓어(예: 400~800ms) p95 는 근사값
+
+#### 시험 앱 HotROD
+
+자동 확인과 화면 확인 절차는 시험 방법(`modules/demo/hotrod/test/README.md`)을 따릅니다.
+
+Jaeger 의 예제 앱을 `demo` 네임스페이스에 배포합니다. 배차 요청 하나가 여러 서비스를 거치며, 보조 container 가 5초마다 요청을 보내므로 화면을 누르지 않아도 트레이스가 쌓입니다.
+
+```bash
+make hotrod   # ArgoCD 로 설치할 때는 stack hotrod 를 추가 (ArgoCD 설치 4.1)
+```
+
+- Search·Monitor 탭에서 `frontend`, `customer`, `driver`, `route` 서비스 확인
+- HotROD 화면: `kubectl -n demo port-forward svc/hotrod 8080:8080` 후 `http://localhost:8080` 접속 (Ingress 없음)
+- 시험이 끝나면 `kubectl -n cicd delete application hotrod` 와 `make -C modules/demo/hotrod delete`
+
+#### 앱 없이 Monitor 탭 시험
+
+서비스를 배포하지 않고, 앱이 보냈을 span 을 지어내 Jaeger 에 직접 보냅니다. `spm-check` 는 실행 중인 서비스가 아니라 span 에 적은 이름이며, Jaeger 는 받은 span 만 집계합니다. 아래 명령은 약 3분 동안 두 작업의 요청을 360건 보냅니다.
+
+span 의 종류(`kind`)는 Jaeger 설정이 아니라 보내는 쪽이 정합니다. 아래의 `"kind":2` 는 `server` 입니다. `kind` 를 빼면 트레이스는 저장되지만 지표에 `SPAN_KIND_UNSPECIFIED` 로 집계되어 Monitor 탭의 `Server` 조회에 나오지 않습니다.
+
+```bash
+span() {  # $1 작업 이름, $2 걸린 시간(ms), $3 상태(1 성공, 2 실패)
+  printf '{"traceId":"%s","spanId":"%s","name":"%s","kind":2,"startTimeUnixNano":"%s000000","endTimeUnixNano":"%s000000","status":{"code":%s}}' \
+    "$(openssl rand -hex 16)" "$(openssl rand -hex 8)" "$1" "$((END - $2))" "$END" "$3"
+}
+
+for i in $(seq 36); do
+  END=$(($(date +%s) * 1000)); SPANS=""
+  for j in 1 2 3 4 5; do
+    MS=$((60 + RANDOM % 120)); CODE=1; [ $((RANDOM % 100)) -lt 5 ] && CODE=2    # 60~180ms, 실패 약 5%
+    SPANS="$SPANS$(span 'GET /users' $MS $CODE),"
+    MS=$((200 + RANDOM % 400)); CODE=1; [ $((RANDOM % 100)) -lt 20 ] && CODE=2  # 200~600ms, 실패 약 20%
+    SPANS="$SPANS$(span 'POST /orders' $MS $CODE),"
+  done
+  kubectl exec -n data opensearch-cluster-master-0 -c opensearch -- \
+    curl -s -o /dev/null -H 'Content-Type: application/json' http://jaeger.observability.svc:4318/v1/traces \
+    -d "{\"resourceSpans\":[{\"resource\":{\"attributes\":[{\"key\":\"service.name\",\"value\":{\"stringValue\":\"spm-check\"}}]},\"scopeSpans\":[{\"spans\":[${SPANS%,}]}]}]}"
+  sleep 5
+done
+```
+
+`https://jaeger.cnapcloud.com/monitor` 에서 `spm-check` 를 선택해 두 작업의 지연, 오류율, 요청 수를 확인합니다.
+
+- 요청 수는 일정 시간 구간의 평균이므로, 3분만 보내면 실제 전송량보다 낮게 표시
+- 보낸 span 은 보존 기간(3일) 동안 Search 에 남음
+- 확인되는 범위는 Jaeger 수신부터 화면 표시까지. 실제 앱의 전송 여부는 앱 연결 후 별도 확인
+
+---
+
+## 7. 운영
+
+### 7.1 앱의 전송 주소
+
+| 프로토콜 | 주소 |
+|------|------|
+| OTLP HTTP | `http://jaeger.observability.svc:4318` |
+| OTLP gRPC | `jaeger.observability.svc:4317` |
+
+#### Spring Boot 앱
+
+OpenTelemetry Java agent 는 코드 수정 없이 span 을 만들고 `kind` 를 자동으로 붙입니다. agent `jar` 는 이미지에 넣거나 initContainer 로 복사합니다.
 
 ```yaml
-userconfig:
-  service:
-    extensions: [jaeger_storage, jaeger_query, healthcheckv2]
-    pipelines:
-      traces:
-        receivers: [otlp, jaeger]
-        processors: [batch]
-        exporters: [jaeger_storage_exporter]
-
-  extensions:
-    jaeger_storage:
-      backends:
-        primary_store:
-          elasticsearch:
-            server_urls: ["http://opensearch-cluster-master.database.svc:9200"]
-            auth:
-              basic:
-                username: ${OPENSEARCH_USERNAME}
-                password: ${OPENSEARCH_PASSWORD}
-
-  receivers:
-    otlp:
-      protocols:
-        grpc:
-          endpoint: 0.0.0.0:4317
-        http:
-          endpoint: 0.0.0.0:4318
-    jaeger:
-      protocols:
-        grpc:
-          endpoint: 0.0.0.0:14250
-        thrift_http:
-          endpoint: 0.0.0.0:14268
+env:
+- name: JAVA_TOOL_OPTIONS
+  value: "-javaagent:/otel/opentelemetry-javaagent.jar"
+- name: OTEL_SERVICE_NAME
+  value: "<서비스명>"
+- name: OTEL_EXPORTER_OTLP_ENDPOINT
+  value: "http://jaeger.observability.svc:4318"
+# Jaeger 는 트레이스만 받는다
+- name: OTEL_METRICS_EXPORTER
+  value: "none"
+- name: OTEL_LOGS_EXPORTER
+  value: "none"
 ```
 
-**ES 유지보수 Job 설정**:
+| 상황 | `kind` |
+|------|------|
+| API 요청 수신 (`@RestController`) | `SERVER` |
+| 다른 API 호출 (`RestClient`, `WebClient`, Feign), DB·Redis 조회 | `CLIENT` |
+| 메시지 발행 | `PRODUCER` |
+| 메시지 소비 (`@KafkaListener`, `@RabbitListener`) | `CONSUMER` |
+| 내부 메서드 (`@WithSpan`), `@Scheduled` | `INTERNAL` |
 
-```yaml
-storage:
-  type: elasticsearch
-  elasticsearch:
-    url: http://opensearch-cluster-master.database.svc:9200
-    user: OVERRIDDEN_BY_SECRET    # opensearch-credentials Secret으로 주입
-    password: OVERRIDDEN_BY_SECRET
+- Monitor 탭의 기본 조회는 `Server`. 메시지만 소비하는 앱은 `Consumer` 선택
+- Micrometer Tracing 을 쓰는 경우 DB 조회 등 일부 항목은 추가 라이브러리 필요
 
-spark:
-  enabled: true
-  schedule: "0 15 * * *"
-  resources:
-    requests:
-      memory: 512Mi
-    limits:
-      memory: 1Gi
-  extraEnv:
-    - name: ES_NODES_WAN_ONLY
-      value: "true"
+### 7.2 보존 기간
 
-esIndexCleaner:
-  enabled: true
-  numberOfDays: 3
-  schedule: "0 15 * * *"
-
-esRollover:
-  enabled: false  # use-aliases: false 이므로 비활성화
-```
-
-> **참고**: OpenSearch 인증 정보는 `resources/opensearch-credentials.yaml` Secret과 `patches/spark-credentials.yaml`, `patches/es-index-cleaner-credentials.yaml` 패치를 통해 주입됩니다. `values.yaml`에 평문으로 작성하지 않습니다.
-
-**주의**: `esRollover`를 활성화하면 Jaeger 재설치 시 alias 초기화와 Collector 기동 간 경합이 발생하여 인덱스 구조가 깨집니다. `use-aliases: false` 상태에서는 `esRollover`를 비활성화합니다.
-
-### 4.3. 배포 실행
-
-```bash
-make preview  # 적용 전 매니페스트 확인
-make apply    # 클러스터에 적용
-```
+`values.yaml` 의 `esIndexCleaner.numberOfDays` 를 바꿉니다.
 
 ---
 
-## 5. 설치 후 검증
+## 8. Troubleshooting
 
-### 5.1. 트레이스 수신 확인
+### 8.1 설치 직후 한 번 재시작
 
-클러스터 내부에서 OTLP HTTP로 테스트 span을 전송합니다.
+**증상**: 첫 로그에 `connect: connection refused` (OpenSearch 는 실행 중)
 
-```bash
-NOW_NS=$(date +%s)000000000
-END_NS=$(($(date +%s) + 1))000000000
+**원인**: 새 Pod 은 NetworkPolicy 허용이 적용되기까지 몇 초간 연결이 거부됨. 재시작 후 정상
 
-kubectl -n lma run jaeger-test --image=curlimages/curl:latest --restart=Never --rm -i -- \
-  curl -s -o /dev/null -w "%{http_code}" \
-  -X POST http://jaeger.lma.svc:4318/v1/traces \
-  -H "Content-Type: application/json" \
-  -d "{\"resourceSpans\":[{\"resource\":{\"attributes\":[{\"key\":\"service.name\",\"value\":{\"stringValue\":\"test-service\"}}]},\"scopeSpans\":[{\"spans\":[{\"traceId\":\"aaaaaaaabbbbbbbbccccccccdddddddd\",\"spanId\":\"aaaaaaaabbbbbbbb\",\"name\":\"test-span\",\"startTimeUnixNano\":\"${NOW_NS}\",\"endTimeUnixNano\":\"${END_NS}\",\"kind\":1}]}]}]}"
-```
+### 8.2 spark job 이 `INVALID_DRIVER_MEMORY`
 
-예상 결과:
+**원인**: JVM 힙이 컨테이너 limit 의 1/4
 
-```
-200
-```
+**해결**: `spark.extraEnv` 의 `JAVA_OPTS` 확인
 
-### 5.2. OpenSearch 인덱스 생성 확인
+### 8.3 spark job 이 `security_exception`
 
-span 전송 후 오늘 날짜의 인덱스가 생성됩니다.
-
-```bash
-OS_USER=$(kubectl get secret opensearch-credentials -n lma -o jsonpath='{.data.username}' | base64 -d)
-OS_PASS=$(kubectl get secret opensearch-credentials -n lma -o jsonpath='{.data.password}' | base64 -d)
-kubectl -n database exec opensearch-cluster-master-0 -- \
-  curl -s -u "${OS_USER}:${OS_PASS}" "http://localhost:9200/_cat/indices/jaeger*?v&s=index"
-```
-
-예상 결과:
-
-```
-health status index                     uuid  pri rep docs.count ...
-yellow open   jaeger-service-2026-03-27 ...   5   1   1          ...
-yellow open   jaeger-span-2026-03-27    ...   5   1   1          ...
-```
-
-### 5.3. Query API 확인
-
-```bash
-kubectl -n lma run jaeger-query-test --image=curlimages/curl:latest --restart=Never --rm -i -- \
-  curl -s "http://jaeger.lma.svc:16686/api/services"
-```
-
-예상 결과:
-
-```json
-{"data":["test-service"],"total":1,"limit":0,"offset":0,"errors":null}
-```
-
-### 5.4. Query UI 접근 확인
-
-브라우저에서 `https://jaeger.cnapcloud.com` 접속 시 Keycloak 로그인 화면으로 리다이렉트된 후 인증이 완료되면 Jaeger UI가 표시됩니다.
+**원인**: `jaeger_writer` 역할에 권한이 없음. 로그의 action 이름을 `roles.yaml` 에 추가하고 [OpenSearch](../data/opensearch-cluster.md) 7.1 로 반영
 
 ---
 
-## 6. 운영
+## 9. 업그레이드
 
-### 6.1. 앱에서 트레이스 전송 설정
-
-클러스터 내부 앱은 아래 엔드포인트로 OTLP를 전송합니다.
-
-| 프로토콜 | 엔드포인트 |
-|---------|-----------|
-| OTLP HTTP | `http://jaeger.lma.svc:4318` |
-| OTLP gRPC | `jaeger.lma.svc:4317` |
-| Jaeger Thrift HTTP (레거시) | `http://jaeger.lma.svc:14268` |
-| Jaeger gRPC (레거시) | `jaeger.lma.svc:14250` |
-
-**주의**: v1에서 마이그레이션한 경우 기존 앱이 `jaeger-collector.lma.svc`를 참조하고 있다면 `jaeger.lma.svc`로 변경해야 합니다.
-
-### 6.2. 인덱스 보존 기간 변경
-
-`values.yaml`의 `esIndexCleaner.numberOfDays` 값을 수정합니다.
-
-```yaml
-esIndexCleaner:
-  numberOfDays: 7   # 원하는 보존 일수로 변경
-```
-
-### 6.3. OpenSearch 재설치 후 조치
-
-OpenSearch를 재설치하는 경우 PVC 보존 여부에 따라 조치가 다릅니다.
-
-**PVC 보존 재설치 (pod 재생성만)**
-
-`compatibility.override_main_response_version: true`가 `opensearch.yml`에 포함되어 있으므로 별도 조치 없이 자동 적용됩니다. Jaeger는 기존 날짜별 인덱스를 그대로 사용합니다.
-
-**PVC 삭제 후 완전 재설치**
-
-OpenSearch 기동 후 Jaeger가 첫 트레이스를 수신하면 오늘 날짜의 인덱스를 자동 생성합니다. 별도 초기화 작업은 필요하지 않습니다.
-
-- 기존 트레이스 데이터는 복구 불가
-- Jaeger Collector와 Query는 재시작 없이 자동으로 신규 인덱스에 연결됨
-
-호환성 모드 적용 여부는 아래 명령으로 확인합니다.
-
-```bash
-OS_USER=$(kubectl get secret opensearch-credentials -n lma -o jsonpath='{.data.username}' | base64 -d)
-OS_PASS=$(kubectl get secret opensearch-credentials -n lma -o jsonpath='{.data.password}' | base64 -d)
-kubectl -n database exec opensearch-cluster-master-0 -- \
-  curl -s -u "${OS_USER}:${OS_PASS}" "http://localhost:9200/" | grep number
-```
-
-예상 결과 — `7.10.2`가 반환되어야 합니다.
-
-```json
-"number" : "7.10.2"
-```
-
-`2.x.x`가 반환되면 OpenSearch 배포 설정에 호환성 모드가 누락된 것입니다. [사전 요구사항](#2-사전-요구사항) 항목을 확인합니다.
+`Makefile` 의 `--version` 을 바꾸고 `make pull`, `make apply`. spark 이미지 태그는 차트와 별개로 확인합니다.
 
 ---
 
-### 6.4. spark-dependencies (서비스 의존성 그래프)
-
-매일 15:00에 `jaeger-spark` CronJob이 실행되어 Jaeger UI의 Dependencies 탭 데이터를 생성합니다. 수동 실행 시:
+## 10. 제거
 
 ```bash
-kubectl -n lma create job jaeger-spark-manual --from=cronjob/jaeger-spark
+make -C modules/observability/jaeger delete
 ```
 
-CronJob에는 initContainer(`fix-null-references`)가 포함되어 있습니다. Jaeger v2가 root span의 `references` 필드를 `null`로 저장하는 버그([jaegertracing/spark-dependencies#157](https://github.com/jaegertracing/spark-dependencies/issues/157))로 인해 spark-dependencies가 NPE로 실패하는 것을 방지합니다. spark 실행 전 당일 인덱스(`jaeger-span-YYYY-MM-DD`)의 `null` → `[]` 변환을 수행합니다.
-
-### 6.5. esIndexCleaner 수동 실행
-
-매일 15:00에 `jaeger-es-index-cleaner` CronJob이 실행되어 `numberOfDays`보다 오래된 인덱스를 삭제합니다. 수동으로 즉시 실행하려면:
-
-```bash
-kubectl -n lma create job jaeger-es-index-cleaner-manual --from=cronjob/jaeger-es-index-cleaner
-kubectl -n lma logs job/jaeger-es-index-cleaner-manual
-kubectl -n lma delete job jaeger-es-index-cleaner-manual
-```
-
----
-
-## 7. Troubleshooting
-
-### 7.1. spark-dependencies Job 실패 — OpenSearch 버전 인식 오류
-
-**증상**: `jaeger-spark` Job이 Error 상태, 로그에 아래 오류 발생
-
-```
-EsHadoopIllegalStateException: Invalid major version [2.x.x]. Version is lower than minimum required version [6.x].
-```
-
-**원인**: OpenSearch가 자신의 실제 버전(2.x)으로 응답 — elasticsearch-hadoop이 거부
-
-**해결**: `opensearch2/cluster/kustomize/overlays/dev/helm/values.yaml`의 `opensearch.yml`에 호환성 모드를 추가하고 재배포합니다.
-
-```yaml
-compatibility.override_main_response_version: true
-```
-
-### 7.2. Collector 기동 후 span 저장 실패 — 인덱스 alias 구조 깨짐
-
-**증상**: `esRollover` Job 실패, `jaeger-span-write`가 alias가 아닌 index로 존재
-
-**원인**: Collector가 먼저 기동되어 `jaeger-span-write` index를 직접 생성 → 이후 rollover init이 같은 이름으로 alias 생성 불가
-
-**해결**: `values.yaml`에서 `esRollover.enabled: false`로 설정하고, alias index를 삭제 후 rollover init을 수동 실행합니다.
-
-```bash
-# alias 구조 오염된 index 삭제 (데이터 손실 주의)
-kubectl -n database exec opensearch-cluster-master-0 -- \
-  curl -s -u admin:password -X DELETE \
-  "http://localhost:9200/jaeger-span-write,jaeger-service-write"
-
-# rollover init 실행
-kubectl -n lma run jaeger-es-rollover-init --image=jaegertracing/jaeger-es-rollover:2.16.0 \
-  --restart=Never --env="ES_USERNAME=admin" --env="ES_PASSWORD=password" \
-  -- init http://opensearch-cluster-master.database.svc:9200
-```
-
-dev 환경에서는 `esRollover`를 비활성화하고 날짜별 인덱스 방식을 사용하는 것을 권장합니다.
-
-### 7.3. values.yaml 변경 후 kubectl apply가 반영되지 않음
-
-**증상**: `make apply` 실행 후 `configured`로 출력되지만 CronJob의 실제 spec(args 등)이 변경되지 않음
-
-**원인**: 기존 리소스가 `kubectl apply` 외의 방법(Helm 직접 설치 등)으로 생성되어 `last-applied-configuration` annotation이 없는 경우, `apply`의 3-way merge가 정상 동작하지 않음
-
-**해결**: `kubectl replace`로 리소스를 교체합니다.
-
-```bash
-kubectl kustomize --enable-helm jaeger/kustomize/overlays/dev | kubectl replace -f -
-```
-
-이후 apply부터는 annotation이 추가되어 정상 반영됩니다.
-
-### 7.4. spark-dependencies Job 실패 — NullPointerException (references: null)
-
-**증상**: `jaeger-spark` Job이 Error 상태, 로그에 아래 오류 발생
-
-```
-Caused by: java.lang.NullPointerException
-  at SpanDeserializer.deserializeReferences(SpanDeserializer.java:100)
-```
-
-**원인**: Jaeger v2가 root span(부모 없는 span)의 `references` 필드를 `[]` 대신 `null`로 저장하는 버그. `spark-dependencies`는 null을 처리하지 못해 NPE로 실패합니다.
-
-- upstream 코드 수정: [jaegertracing/spark-dependencies#157](https://github.com/jaegertracing/spark-dependencies/issues/157) (PR #156, 2025-07-07 merge)
-- Docker Hub(`jaegertracing/spark-dependencies`) 최신 이미지는 2021년 빌드(`latest` = `0.0.1-SNAPSHOT`)로 수정이 미포함. `0.5.1` 태그 미존재.
-- Docker Hub에 수정된 이미지가 배포되면 `spark.image.tag: "0.5.1"`로 고정하고 initContainer 제거 가능
-
-**해결**: `patches/spark-fix-null-references.yaml` initContainer가 spark 실행 전 당일 인덱스의 `null` → `[]`를 자동 변환합니다. initContainer가 누락된 경우 수동으로 수정합니다.
-
-```bash
-OS_USER=$(kubectl get secret opensearch-credentials -n lma -o jsonpath='{.data.username}' | base64 -d)
-OS_PASS=$(kubectl get secret opensearch-credentials -n lma -o jsonpath='{.data.password}' | base64 -d)
-
-kubectl run os-fix --rm -it --image=curlimages/curl --restart=Never -n lma -- \
-  curl -s -u "${OS_USER}:${OS_PASS}" -X POST \
-  "http://opensearch-cluster-master.database.svc:9200/jaeger-span-$(date -u +%Y-%m-%d)/_update_by_query" \
-  -H "Content-Type: application/json" \
-  -d '{
-    "script": {"source": "if (ctx._source.references == null) { ctx._source.references = [] }", "lang": "painless"},
-    "query": {"bool": {"must_not": {"exists": {"field": "references"}}}}
-  }'
-```
-
-### 7.5. spark-dependencies Job 실패 — ES 노드 discovery 오류
-
-**증상**: `jaeger-spark` Job 로그에 connection refused 또는 node discovery 실패
-
-**원인**: elasticsearch-hadoop이 Kubernetes Service 뒤의 노드를 직접 discovery 시도
-
-**해결**: `values.yaml`의 `spark.extraEnv`에 `ES_NODES_WAN_ONLY: "true"` 설정이 있는지 확인합니다.
-
-```yaml
-spark:
-  extraEnv:
-    - name: ES_NODES_WAN_ONLY
-      value: "true"
-```
-
----
-
-## 참고 자료
-
-- [Jaeger v2 공식 문서](https://www.jaegertracing.io/docs/latest/)
-- [jaegertracing/helm-charts](https://github.com/jaegertracing/helm-charts)
-- [OpenTelemetry Collector 설정](https://opentelemetry.io/docs/collector/configuration/)
+trace 인덱스(`jaeger-*`)는 OpenSearch 에 남습니다.

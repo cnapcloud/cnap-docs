@@ -1,451 +1,204 @@
 ---
-title: "Prometheus"
+title: "Prometheus Stack"
 sidebar_position: 1
 ---
 
+Kubernetes 클러스터와 플랫폼 모듈의 메트릭 수집, Grafana 대시보드, 알림 발송을 운영합니다.
+
+- **버전**: Helm Chart `prometheus-community/kube-prometheus-stack` `94.3.0`, Grafana `cnapcloud/grafana:v13.1.1`
+- **네임스페이스**: `observability`
+- **접속 URL**: `https://grafana.cnapcloud.com`, `https://prometheus.cnapcloud.com`, `https://alertmanager.cnapcloud.com`
+- **의존성**: [cert-manager](../system/cert-manager.md), [ingress-nginx](../system/ingress-nginx.md), [Mailpit](../demo/mailpit.md), [Keycloak](../identity/keycloak.md)
+
+---
+
 ## 1. 개요
-본 문서는 `/prometheus` 디렉터리 구조를 기반으로 kube-prometheus-stack을 Kubernetes 클러스터에 설치하는 전체 과정을 안내합니다. kube-prometheus-stack은 Prometheus Operator, Prometheus, Grafana, Alertmanager, Node Exporter 등을 포함한 완전한 모니터링 스택을 제공합니다. Kustomize, Helm, Makefile을 활용한 배포 자동화, 환경별 설정, 주요 커스텀 옵션, 운영 팁을 포함합니다.
+
+Prometheus Operator, Prometheus, Alertmanager, Grafana, Node Exporter, kube-state-metrics 로 구성됩니다. CRD 는 다른 모듈의 `ServiceMonitor` 가 먼저 필요로 하므로 본체와 따로 설치합니다.
+
+리소스 이름은 `fullnameOverride: lma` 와 `cleanPrometheusOperatorObjectNames: true` 로 짧게 만듭니다.
+
+| 리소스 | 이름 |
+| --- | --- |
+| Prometheus Pod, Service | `prometheus-lma-0`, `lma-prometheus` |
+| Alertmanager Pod, Service | `alertmanager-lma-0`, `lma-alertmanager` |
+| Operator, Grafana | `lma-operator`, `lma-grafana` |
+| PVC | `data-prometheus-lma-0`, `lma-grafana` |
+
+> **주의**: `cleanPrometheusOperatorObjectNames` 와 `volumeClaimTemplate` 이름은 PVC 이름을 결정합니다. 설치 후에 바꾸면 새 PVC 가 만들어지고 기존 메트릭이 이어지지 않습니다.
 
 ---
 
 ## 2. 사전 요구사항
-- **Kubernetes 클러스터**: v1.30 이상
-- **로컬 도구**: kubectl, kustomize, helm 설치 완료
-- **DNS 등록**: 
-  - prometheus.cnapcloud.com
-  - grafana.cnapcloud.com
-  - alertmanager.cnapcloud.com
 
-- **Keycloak Client 설정**:grafana client 생성
----
-
-## 3. 디렉터리 구조 및 역할
-```
-prometheus/
-├── Makefile                           # 배포 자동화 스크립트
-├── kustomize/
-│   ├── base/                          # 공통 리소스(CRDs, ConfigMaps 등)
-│   │   ├── configmap/                 # 추가 ConfigMap
-│   │   ├── helm/                      # kube-prometheus-stack Helm 차트
-│   │   ├── patches/                   # 패치 파일들
-│   │   └── resources/                 # 추가 리소스
-│   └── overlays/
-│       └── dev/                       # dev 환경 설정
-│           ├── kustomization.yaml     # Kustomize 구성
-│           └── helm/
-│               ├── values.yaml        # Prometheus 스택 설정
-│               └── helm-chart.yaml    # HelmChartInflationGenerator
-```
-- **Makefile**: `apply`, `delete`, `preview` 등 배포 자동화 명령어
-- **kustomize/base/**: 모든 환경에 공통 적용될 리소스(CRDs, ConfigMaps 등)
-- **kustomize/overlays/dev/**: dev 환경 특화 설정
-- **helm/values.yaml**: kube-prometheus-stack Helm Chart 커스터마이징 설정
+- **Prometheus CRD**: `make -C modules/observability/prometheus crd` 실행 완료 ([수작업 설치](../install-manual.md) 3.1 의 1단계)
+- **TLS Secret**: `observability` 네임스페이스가 `public-tls` 복제 대상에 포함
+- **Keycloak**: `cnap` realm 에 `grafana` client 존재 (`make -C modules/identity/keycloak import-realm` 으로 생성)
+- **SMTP 서버**: Mailpit 설치 완료
+- **호스트 접근 정책**: node-exporter 는 노드 접근이 필요해 예외 네임스페이스 `node-agent` 에 배치 (`prometheus-node-exporter.namespaceOverride`) ([접근 차단 정책](../policy.md))
+- **DNS 등록**:
+  ```
+  <INGRESS_LB_IP>  grafana.cnapcloud.com prometheus.cnapcloud.com alertmanager.cnapcloud.com
+  ```
 
 ---
 
-## 4. 설치 단계
+## 3. 디렉터리 구조
 
-### 4.1. values.yaml 커스터마이징
-`kustomize/overlays/dev/helm/values.yaml` 파일을 열어 주요 설정을 수정합니다.
+```
+modules/observability/prometheus/
+├── Makefile
+└── kustomize/
+    ├── base/
+    │   ├── dashboards/                  # 여러 앱이 함께 쓰는 런타임 대시보드
+    │   ├── helm/kube-prometheus-stack/  # make pull 로 다운로드
+    │   ├── patches/                     # Grafana initContainer 패치
+    │   ├── resources/                   # coredns ServiceMonitor, AlertmanagerConfig
+    │   └── secrets/                     # sops-secrets.yaml, sops/alerta-auth.enc.env
+    └── overlays/
+        └── dev/
+            ├── kustomization.yaml       # 대시보드 폴더, k3s 패치, Grafana env
+            ├── helm/
+            │   ├── helm-chart.yaml
+            │   └── values.yaml
+            ├── patches/k3s/             # control plane 메트릭 필터
+            └── secrets/sops/
+                ├── grafana.enc.env
+                └── alertmanager-smtp.enc.env
+```
 
-#### 4.1.1. Prometheus 설정
+---
+
+## 4. 사전 설정
+
+### 4.1. 시크릿
+
+| 파일 | 키 | 용도 |
+| --- | --- | --- |
+| `overlays/dev/secrets/sops/grafana.enc.env` | `client-secret` | Keycloak `grafana` client secret |
+| | `admin-user`, `admin-password` | Grafana 관리자 계정 (API 용) |
+| | `clickhouse-password` | ClickHouse 데이터소스 |
+| `overlays/dev/secrets/sops/alertmanager-smtp.enc.env` | `password` | Mailpit SMTP 패스워드 |
+
+```bash
+sops modules/observability/prometheus/kustomize/overlays/dev/secrets/sops/grafana.enc.env
+```
+
+다른 파일과 값을 맞춰야 하는 항목은 [계정·키 짝](../secret-pairs.md)을 참고합니다.
+
+### 4.2. 주요 설정
+
+`overlays/dev/helm/values.yaml`:
+
 ```yaml
+fullnameOverride: lma
+cleanPrometheusOperatorObjectNames: true
+
+commonLabels:
+  prometheus: main            # 이 라벨이 있는 ServiceMonitor, PodMonitor, PrometheusRule 만 수집
+
 prometheus:
   prometheusSpec:
-    serviceMonitorSelector:
-      matchLabels:
-        prometheus: main
+    retention: 3d
     storageSpec:
       volumeClaimTemplate:
+        metadata:
+          name: data
         spec:
           resources:
             requests:
               storage: 4Gi
-    retention: 5d
 ```
 
-#### 4.1.2. Grafana 설정
-```yaml
-grafana:
-  grafana.ini:
-    server:
-      root_url: https://grafana.cnapcloud.com
-    auth:
-      signout_redirect_url: https://keycloak.cnapcloud.com/realms/cnap/protocol/openid-connect/logout?post_logout_redirect_uri=https://grafana.cnapcloud.com&id_token_hint=${raw_id_token}
-    auth.generic_oauth:
-      enabled: true
-      name: keycloak
-      allow_sign_up: true
-      client_id: grafana
-      client_secret: ${GRAFANA_CLIENT_SECRET}
-      scopes: openid profile email groups
-      auth_url: https://keycloak.cnapcloud.com/realms/cnap/protocol/openid-connect/auth
-      token_url: https://keycloak.cnapcloud.com/realms/cnap/protocol/openid-connect/token
-      api_url: https://keycloak.cnapcloud.com/realms/cnap/protocol/openid-connect/userinfo
-      role_attribute_path: >
-        contains(groups[*], 'admin') && 'Admin' ||
-        contains(groups[*], 'viewer') && 'Viewer'
-      login_attribute_path: preferred_username
-      name_attribute_path: name
-      email_attribute_path: email
-      groups_attribute_path: groups
-```
+> **주의**: 기본 StorageClass 가 `nfs` 이면 Prometheus 데이터가 NFS 에 저장됩니다. Prometheus 는 NFS 를 지원하지 않으며 데이터가 손상될 수 있으므로, 운영 환경에서는 `storageClassName` 에 블록 스토리지를 지정합니다.
 
-#### 4.1.3. Alertmanager 설정
-```yaml
-alertmanager:
-  alertmanagerSpec:
-    replicas: 1
-  ingress:
-    enabled: true
-    hosts:
-      - alertmanager.cnapcloud.com
-```
+### 4.3. 대시보드
 
-#### 4.1.4. Ingress 및 모니터링 설정
-모니터링 스택의 외부 접근과 메트릭 수집을 위한 설정입니다.
+Grafana sidecar 는 모든 네임스페이스에서 `grafana_dashboard` 라벨이 있는 ConfigMap 을 읽습니다. 모듈 대시보드는 각 모듈의 `make apply` 에 포함되며, 폴더는 `grafana_folder` 어노테이션을 따릅니다. 기준은 `docs/standard/dashboard-standard.md`를 참고합니다.
 
-**Prometheus Ingress 설정:**
-```yaml
-prometheus:
-  ingress:
-    enabled: true
-    hosts:
-    - prometheus.cnapcloud.com
-```
+### 4.4. 알림
 
+`base/resources/alertmanagerconfig.yaml` 에 두 개의 수신처가 있습니다.
 
-#### 4.1.5. 모니터링 리소스 Selector 설정
-Prometheus가 메트릭을 수집할 ServiceMonitor, PodMonitor, PrometheusRule을 선택하는 라벨 셀렉터 설정입니다. `prometheus: main` 라벨이 설정된 리소스만 모니터링 대상으로 포함됩니다.
+| 수신처 | 대상 | 발송 위치 |
+| --- | --- | --- |
+| `email-receiver` | `critical`, `warning` | `admin@cnapcloud.com`, Mailpit (`mailpit-smtp.demo.svc:25`) |
+| `alerta-receiver` | 모든 severity | `alerta.observability.svc` (Alerta 는 이 저장소에 없으므로 발송 실패 로그 발생) |
 
-```yaml
-prometheus:
-  namespaceOverride: ""
-  prometheusSpec:
-    serviceMonitorSelector:
-      matchLabels:
-        prometheus: main     
-    podMonitorSelector:
-      matchLabels:
-        prometheus: main
-    ruleSelector:
-      matchLabels:
-        prometheus: main
-```
+### 4.5. k3s control plane 메트릭
 
-**commonLabels 설정:**
-kube-prometheus-stack에 의해 자동으로 배포되는 모든 ServiceMonitor, PodMonitor, PrometheusRule에 `prometheus: main` 라벨을 추가합니다. 
+`overlays/dev/kustomization.yaml` 의 k3s 패치 5개는 중복 수집되는 메트릭을 걸러냅니다. k3s 가 아닌 환경에서는 제거합니다.
 
-```yaml
-global:
-  imageRegistry: ""
+`etcd`, `kube-controller-manager`, `kube-scheduler` 메트릭은 `kube-system` 의 `*-metrics-proxy` Pod 를 통해 수집합니다. 이 proxy 는 저장소에 포함되지 않은 클러스터 구성이며, 없으면 해당 대상이 수집되지 않습니다.
 
-commonLabels:
-  prometheus: main
-```
+---
 
-### 4.2. Kustomize 구성
+## 5. 배포
 
-#### 4.2.1. kustomization.yaml 구성
-`kustomize/overlays/dev/kustomization.yaml`에서 namespace, generators, resources, patches 등 지정
-```yaml
-apiVersion: kustomize.config.k8s.io/v1beta1
-kind: Kustomization
-namespace: lma
-generators:
-  - ./helm/helm-chart.yaml
-resources:
-  - ../../base
-patches:
-  - target:
-      kind: ConfigMap
-      name: kube-prometheus-stack-grafana-datasources
-    patch: |-
-      - op: add
-        path: /data/datasource.yaml
-        value: |
-          apiVersion: 1
-          datasources:
-          - name: Prometheus
-            type: prometheus
-            url: http://kube-prometheus-stack-prometheus.lma.svc.cluster.local:9090
-            access: proxy
-            isDefault: true
-```
-
-#### 4.2.2. HelmChartInflationGenerator 설정
-`helm/helm-chart.yaml`에서 Helm 차트 경로와 values 파일 지정
-```yaml
-apiVersion: builtin
-kind: HelmChartInflationGenerator
-metadata:
-  name: kube-prometheus-stack
-name: kube-prometheus-stack
-chartHome: ../../base/helm
-chart: kube-prometheus-stack
-releaseName: kube-prometheus-stack
-valuesFile: ./helm/values.yaml
-includeCRDs: true
-namespace: lma
-```
-
-#### 4.2.3. 알림 설정
-Alertmanager는 ./kustomize/base/resources/alertmanagerconfig.yaml 설정을 통해 이메일, Slack 등으로 알림을 받도록 구성합니다.
-
-
-### 4.3. 배포 프로세스 (Makefile 활용)
-
-#### Step 1: Namespace 생성
 ```bash
-make namespace DEPLOY_ENV=dev
+make -C modules/observability/prometheus namespace apply
 ```
 
-#### Step 2: 배포 미리보기
-```bash
-make preview DEPLOY_ENV=dev
-```
+CRD 를 설치하지 않았다면 `make -C modules/observability/prometheus namespace crd apply` 로 실행합니다.
 
-#### Step 3: 배포 실행
-```bash
-make apply DEPLOY_ENV=dev
-```
+---
 
-#### Step 4: 배포 상태 확인
+## 6. 설치 후 검증
+
+### 6.1. 수집 대상
+
+`https://prometheus.cnapcloud.com/targets` 에서 대상이 `UP` 인지 확인합니다. 모든 대상이 `UP` 이어야 합니다.
+
+### 6.2. Grafana
+
+1. `https://grafana.cnapcloud.com/login` 접속 → Keycloak 로그인
+2. **Dashboards** 에서 `Database`, `Security`, `Kubernetes *`, `Observability`, `Runtime` 폴더 확인
+
+`cnap` realm 의 `admin` 그룹은 Grafana `Admin`, 그 외 사용자는 `Viewer` 권한입니다.
+
+### 6.3. 알림 메일
+
+테스트 알림을 만들고 1분 안에 `https://mailpit.cnapcloud.com` 에 `[FIRING:1] guidetest` 메일이 오는지 확인합니다.
+
 ```bash
-kubectl get pods -n lma -w
+kubectl -n observability exec alertmanager-lma-0 -c alertmanager -- \
+  amtool alert add guidetest severity=warning --alertmanager.url=http://localhost:9093
 ```
 
 ---
 
-## 5. 설치 후 검증
+## 7. 운영
 
-### 5.1. 리소스 상태 확인
-```bash
-kubectl get pods,svc,ingress,pvc -n lma
-```
-**확인 사항:**
-- **Pod 상태**:
-  - `alertmanager-prometheus-kube-prometheus-alertmanager-0`: Running (Alertmanager)
-  - `prometheus-grafana-*`: Running (Grafana)
-  - `prometheus-kube-prometheus-operator-*`: Running (Prometheus Operator)
-  - `prometheus-prometheus-kube-prometheus-prometheus-0`: Running (Prometheus)
-- **Service 상태**:
-  - `alertmanager-operated`: ClusterIP (Alertmanager 내부 서비스)
-  - `prometheus-operated`: ClusterIP (Prometheus 내부 서비스)
-  - `prometheus-grafana`: ClusterIP (Grafana 서비스)
-  - `prometheus-kube-prometheus-alertmanager`: ClusterIP (Alertmanager 서비스)
-  - `prometheus-kube-prometheus-operator`: ClusterIP (Operator 서비스)
-  - `prometheus-kube-prometheus-prometheus`: ClusterIP (Prometheus 서비스)
-- **Ingress 상태**:
-  - `prometheus-grafana`: grafana.cnapcloud.com (Grafana 접근용)
-- **PVC 상태**:
-  - `grafana`: Bound (grafana 데이터)
-  - `kube-prometheus-stack-prometheus-0`: Bound (Prometheus 데이터)
+> **주의**: Grafana 는 익명 접속(`auth.anonymous`, `Viewer`)이 켜져 있어 로그인 없이 대시보드를 볼 수 있습니다. Prometheus 와 Alertmanager Ingress 에는 인증이 없습니다. 외부에 노출하는 환경에서는 익명 접속을 끄고 Ingress 인증을 추가합니다.
 
-### 5.2. Prometheus 상태 확인
-Prometheus의 설정과 메트릭 수집 상태를 확인합니다.
-
-#### 5.2.1. Prometheus UI 접근 확인
-```bash
-kubectl -n lma port-forward svc/prometheus-kube-prometheus-prometheus 9090:9090
-```
-**설명:** Port-forward를 통해 Prometheus UI에 접근합니다. 브라우저에서 `http://localhost:9090`으로 접속하여 Status > Targets에서 메트릭 수집 상태를 확인합니다.
-
-**확인 사항:**
-- Targets 페이지에서 모든 ServiceMonitor가 UP 상태
-- 메트릭 수집이 정상 작동
-
-#### 5.2.2. 메트릭 쿼리 테스트
-Prometheus UI에서 간단한 쿼리를 실행합니다.
-```
-up
-```
-**설명:** 클러스터의 모든 타겟 상태를 확인하는 기본 쿼리입니다.
-
-**예상 결과:**
-- 각 타겟의 up 메트릭이 1로 표시 (정상)
-
-### 5.3. Grafana 상태 확인
-Grafana의 대시보드와 데이터 소스 연결을 확인합니다.
-
-#### 5.3.1. Grafana UI 접근 확인
-```bash
-kubectl -n lma port-forward svc/lma-grafana  3000:80
-```
-**설명:** Port-forward를 통해 Grafana UI에 접근합니다. 브라우저에서 `http://localhost:3000`으로 접속합니다.
-
-**확인 사항:**
-- Grafana 로그인 페이지 표시
-- 기본 admin/prom-operator 계정으로 로그인 가능
-
-#### 5.3.2. 데이터 소스 확인
-Grafana에서 Configuration > Data Sources로 이동하여 Prometheus 데이터 소스가 정상 연결되었는지 확인합니다.
-
-**확인 사항:**
-- Prometheus 데이터 소스가 Green 상태 (연결 성공)
-- Test 버튼으로 연결 테스트 통과
-
-#### 5.3.3. 대시보드 확인
-Grafana에서 Dashboards > Browse로 이동하여 Kubernetes 관련 대시보드가 로드되었는지 확인합니다.
-
-**확인 사항:**
-- 여러 Kubernetes 모니터링 대시보드 표시
-- 메트릭 그래프가 정상 표시
-
-### 5.4. Alertmanager 상태 확인
-Alertmanager의 설정과 알림 라우팅을 확인합니다.
-
-#### 5.4.1. Alertmanager UI 접근 확인
-```bash
-kubectl -n lma port-forward svc/prometheus-kube-prometheus-alertmanager 9093:9093
-```
-**설명:** Port-forward를 통해 Alertmanager UI에 접근합니다. 브라우저에서 `http://localhost:9093`으로 접속합니다.
-
-**확인 사항:**
-- Alertmanager UI 표시
-- Status 페이지에서 설정 확인
+리소스를 추가로 수집하려면 `ServiceMonitor`, `PodMonitor`, `PrometheusRule` 에 `prometheus: main` 라벨을 지정합니다.
 
 ---
 
-## 6. 모니터링 리소스 구성
+## 8. Troubleshooting
 
-Prometheus가 메트릭을 수집하고 알림을 생성하기 위해 ServiceMonitor, PodMonitor, PrometheusRule을 사용할 수 있습니다. 아래는 각 리소스의 기본 구성 예시입니다.
+### 8.1. 모듈 대시보드가 보이지 않음
 
-### 6.1. ServiceMonitor
-ServiceMonitor는 Kubernetes Service를 통해 노출된 애플리케이션의 메트릭을 수집합니다.
+**증상**: `Database`, `Security` 등 모듈 폴더가 없음
 
-```yaml
-apiVersion: monitoring.coreos.com/v1
-kind: ServiceMonitor
-metadata:
-  name: example-app
-  namespace: lma
-  labels:
-    prometheus: main
-spec:
-  selector:
-    matchLabels:
-      app: example-app
-  endpoints:
-  - port: metrics
-    path: /metrics
-    interval: 30s
-```
+**원인**: 해당 모듈의 대시보드 ConfigMap 이 적용되지 않음
 
-### 6.2. PodMonitor
-PodMonitor는 직접 Pod의 메트릭 엔드포인트를 모니터링합니다.
+**해결**: 해당 모듈에서 `make apply` 실행
 
-```yaml
-apiVersion: monitoring.coreos.com/v1
-kind: PodMonitor
-metadata:
-  name: example-pod
-  namespace: lma
-  labels:
-    prometheus: main
-spec:
-  selector:
-    matchLabels:
-      app: example-pod
-  podMetricsEndpoints:
-  - port: metrics
-    path: /metrics
-    interval: 30s
-```
+### 8.2. Grafana 로그인 실패
 
-### 6.3. PrometheusRule
-PrometheusRule은 메트릭 기반 알림 규칙을 정의합니다.
+**증상**: Keycloak 로그인 후 Grafana 로 돌아오지 못함
 
-```yaml
-apiVersion: monitoring.coreos.com/v1
-kind: PrometheusRule
-metadata:
-  name: example-alerts
-  namespace: lma
-  labels:
-    prometheus: main
-spec:
-  groups:
-  - name: example
-    rules:
-    - alert: HighRequestLatency
-      expr: http_request_duration_seconds{quantile="0.5"} > 0.5
-      for: 10m
-      labels:
-        severity: warning
-      annotations:
-        summary: "High request latency"
-        description: "Request latency is {{ $value }}s"
-```
+**원인**: `grafana.enc.env` 의 `client-secret` 과 `grafana` client secret 불일치, 또는 realm import 미실행
+
+**해결**: 두 값을 맞춘 뒤 `make -C modules/observability/prometheus apply` 실행
 
 ---
 
-## 7. 운영 및 Troubleshooting
+## 9. 제거
 
-### 7.1. Pod가 Running 상태가 아닌 경우
 ```bash
-kubectl get pods -n lma
-kubectl describe pod <pod명> -n lma
-kubectl logs <pod명> -n lma
-```
-**주요 원인:**
-- PVC 미바인딩 → StorageClass 확인
-- 리소스 부족 → `kubectl top nodes`로 노드 상태 확인
-- CRD 충돌 → 기존 Prometheus Operator 확인
-
-### 7.2. 메트릭 수집 실패
-- ServiceMonitor 확인: `kubectl get servicemonitor -n lma`
-- Target 상태 확인: Prometheus UI의 Status > Targets
-- 로그 확인: `kubectl logs deployment/prometheus-kube-prometheus-operator -n lma`
-
-### 7.3. Grafana 로그인 실패
-- Secret 확인: `kubectl get secret -n lma | grep grafana`
-- OIDC 설정 검증: values.yaml의 auth.generic_oauth 섹션
-- Keycloak client 설정 확인: Client ID, Secret, Redirect URIs
-- 로그 확인: `kubectl logs deployment/prometheus-grafana -n lma`
-
-
-
-## 8. 배포 제거
-
-### 8.1. Prometheus 스택 삭제
-```bash
-make delete DEPLOY_ENV=dev
+make -C modules/observability/prometheus delete
 ```
 
-### 8.2. Namespace 삭제 (선택사항)
-```bash
-kubectl delete namespace lma
-```
-> **주의**: Namespace를 삭제하면 PVC를 포함한 모든 데이터가 영구 삭제됩니다.
-
----
-
-## 9. 부록: 최종 체크리스트
-
-**설치 전:**
-- [ ] Kubernetes 클러스터 준비 (v1.19+)
-- [ ] kubectl, kustomize, helm 설치
-- [ ] Keycloak grafana client 설정 완료
-- [ ] 네임스페이스(lma) 생성
-- [ ] DNS 설정 완료
-
-**설치:**
-- [ ] values.yaml 커스터마이징 완료 (Prometheus, Grafana, Alertmanager)
-- [ ] kustomization.yaml 구성 완료
-- [ ] make namespace 실행
-- [ ] make preview 실행 및 확인
-- [ ] make apply 실행
-
-**검증:**
-- [ ] 모든 Pod이 Running 상태
-- [ ] PVC가 Bound 상태
-- [ ] Service/Ingress 생성 확인
-- [ ] Prometheus 메트릭 수집 확인
-- [ ] Grafana 대시보드 확인
-- [ ] Alertmanager 상태 확인
-
-**운영:**
-- [ ] 인증 설정 적용
-- [ ] Network Policy 구성
-- [ ] 알림 설정 구성
+> **주의**: PVC `data-prometheus-lma-0` 은 `make delete` 후에도 남습니다. 메트릭을 버릴 때만 삭제합니다. CRD 는 다른 모듈의 `ServiceMonitor` 가 사용하므로 삭제하지 않습니다.
