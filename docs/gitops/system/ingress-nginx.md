@@ -21,7 +21,7 @@ Kubernetes 클러스터의 Ingress 리소스를 처리하여 외부 트래픽을
 | `dev-public` | `nginx` (default) | internet-facing | 활성화 | 외부 공개 트래픽 |
 | `dev-internal` | `nginx-internal` | internal | 비활성화 | 클러스터 내부 트래픽 |
 
-핵심 설치(`make up`)는 `dev-public` 만 배포합니다.
+핵심 설치(`make core`)는 `dev-public` 만 배포합니다.
 
 **주의**: ingress-nginx 프로젝트는 2026년 3월 종료되었고 1.15.1 이 마지막 릴리스입니다. 이후에 공개된 취약점은 수정되지 않으므로 Gateway API 로의 이전이 필요합니다.
 

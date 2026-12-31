@@ -70,7 +70,7 @@ sops modules/data/eck/ek/kustomize/base/secrets/sops/es-elastic-user.enc.env
 `base/resources/elasticsearch.yaml` — 주요 설정:
 
 - **노드 수**: 3 (master + data + ingest 통합)
-- **sysctl**: 노드의 `vm.max_map_count` 262144 이상 필요. `elasticsearch.yaml` 의 sysctl initContainer 는 privileged 라 [호스트 접근 차단 정책](../policy.md)에 거부되므로 삭제 후 배포
+- **sysctl**: 노드의 `vm.max_map_count` 262144 이상 필요. `elasticsearch.yaml` 의 sysctl initContainer 는 privileged 라 [호스트 접근 차단 정책](../reference/policy.md)에 거부되므로 삭제 후 배포
 - **podAntiAffinity**: required — 각 Pod를 반드시 별도 노드에 배치
 - **preStop**: 종료 전 샤드 재배치 후 대기 (최대 280초)
 - **TLS**: 비활성화 (Ingress에서 종료)

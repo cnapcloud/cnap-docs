@@ -21,7 +21,7 @@ Qdrant 3개 노드를 클러스터 모드로 구성합니다. `rag-api` 와 `dag
 
 ## 2. 사전 요구사항
 
-- [핵심 기반](../install-manual.md#31-핵심-기반) 설치 완료
+- [핵심 기반](../install.md#5-설치) 설치 완료
 - **StorageClass**: `local-path`. Qdrant 는 NFS 를 지원하지 않음
 - **DNS**: `qdrant.cnapcloud.com` 등록
 

@@ -14,7 +14,7 @@ sidebar_position: 2
 
 ## 1. 개요
 
-Jenkins 가 빌드한 이미지를 push 하고, Kargo 가 새 태그를 감시하며, 클러스터가 pull 합니다. Redis 와 PostgreSQL 은 클러스터의 것을 사용합니다. OIDC, robot 계정, 태그 규칙 같은 Harbor 설정은 UI 대신 `configure.py` 가 API 로 등록합니다. 설치 후에 `kustomize/post-config/overlays/<환경>` 의 Job 이 이 스크립트를 실행합니다.
+Jenkins 가 빌드한 이미지를 push 하고, Kargo 가 새 태그를 감시하며, 클러스터가 pull 합니다. Redis 와 PostgreSQL 은 클러스터의 것을 사용합니다. OIDC, robot 계정, 태그 규칙 같은 Harbor 설정은 UI 대신 `configure.py` 가 API 로 등록합니다. `harbor-config` Job 이 이 스크립트를 실행하며, Harbor 와 함께 배포합니다.
 
 ---
 
@@ -22,7 +22,6 @@ Jenkins 가 빌드한 이미지를 push 하고, Kargo 가 새 태그를 감시�
 
 - **PostgreSQL**: `pg-cluster` 에 `harbor` 계정과 DB
 - **Redis HA**: `data` 네임스페이스에 설치
-- **Keycloak**: `cnap` realm 의 `harbor` client 와 `admin` 그룹 (realm import 로 생성)
 - **노드**: amd64 worker. `goharbor` 이미지는 amd64 전용이라 모든 컴포넌트에 `nodeSelector` 지정
 - **도구**: `kubectl`, `kustomize`, `helm`, `sops`. `make webhook` 에는 `python3`
 - **DNS**: `harbor.cnapcloud.com` 등록. pod 와 노드에서도 해석되어야 함
@@ -37,19 +36,14 @@ modules/cicd/harbor/
 └── kustomize/
     ├── base/
     │   ├── helm/harbor/         # make pull 로 받은 차트
-    │   └── dashboards/          # Grafana 대시보드
+    │   ├── dashboards/          # Grafana 대시보드
+    │   ├── configmaps/configure.py   # OIDC, robot, 태그 규칙, 보존, GC, webhook 등록
+    │   └── resources/config-job.yaml # harbor-config Job
     ├── components/              # 인증서 갱신 시 core 재시작 annotation
-    ├── post-config/             # 설치 후 설정 Job (harbor-config 앱)
-    │   ├── base/
-    │   │   ├── configmaps/configure.py  # OIDC, robot, 태그 규칙, 보존, GC, webhook 등록
-    │   │   └── resources/job.yaml
-    │   └── overlays/dev/
-    │       ├── patches/keycloak-url.yaml
-    │       └── secrets/             # sops-secrets.yaml, sops/harbor-oidc.enc.env
     └── overlays/dev/
         ├── kustomization.yaml
         ├── helm/                # values.yaml, helm-chart.yaml
-        ├── patches/redis-url.yaml
+        ├── patches/             # redis-url.yaml, keycloak-url.yaml
         ├── resources/prometheusrule.yaml
         └── secrets/             # sops-secrets.yaml, sops/
 ```
@@ -58,7 +52,7 @@ modules/cicd/harbor/
 
 ## 4. 사전 설정
 
-`kustomize/overlays/dev/secrets/sops/` 의 파일을 `sops` 로 편집합니다. `harbor-oidc.enc.env` 는 `kustomize/post-config/overlays/dev/secrets/sops/` 에 있습니다. 차트가 렌더할 때마다 새로 만드는 값은 여기에 고정해, ArgoCD 가 계속 `OutOfSync` 가 되지 않게 합니다.
+`kustomize/overlays/dev/secrets/sops/` 의 파일을 `sops` 로 편집합니다. 차트가 렌더할 때마다 새로 만드는 값은 여기에 고정해, ArgoCD 가 계속 `OutOfSync` 가 되지 않게 합니다.
 
 | 파일 | 키 | 비고 |
 |------|------|------|
@@ -121,7 +115,7 @@ make apply
 make configure
 ```
 
-`harbor-config` Job 을 다시 만들고 끝날 때까지 기다린 뒤 로그를 출력합니다. ArgoCD 에서는 `harbor` 다음에 `harbor-config` 앱을 sync 합니다.
+`harbor-config` Job 을 다시 만들고 끝날 때까지 기다린 뒤 로그를 출력합니다. `make apply` 와 ArgoCD 의 `harbor` 앱은 이 Job 을 함께 배포합니다.
 
 | 항목 | 내용 |
 |------|------|
@@ -171,7 +165,7 @@ UI 의 `library` 프로젝트에 `nginx` 의 `alpine` 태그가 보여야 합니
 ### 7.1 robot 비밀번호 교체
 
 1. 4장의 원본 파일 수정
-2. `make -C modules/cicd/harbor configure` (ArgoCD 에서는 push 후 `harbor-config` sync)
+2. `make -C modules/cicd/harbor configure` (ArgoCD 에서는 push 후 `harbor` sync)
 3. 사용하는 모듈 재적용: `make -C modules/cicd/jenkins apply` 또는 `make -C modules/cicd/kargo apply`
 
 ### 7.2 그룹 권한

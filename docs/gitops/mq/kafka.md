@@ -21,8 +21,8 @@ CRD 설치(Operator)와 클러스터 생성(CR)을 순서대로 배포해야 하
 
 ## 2. 사전 요구사항
 
-- **핵심 기반**: `make up` 완료 ([수작업 설치](../install-manual.md)). `ServiceMonitor` 가 Prometheus CRD 에 의존
-- **네임스페이스**: `mq` 는 `bootstrap/namespaces` 에 선언되어 있고 `make mq-bootstrap` 이 NetworkPolicy 와 함께 적용
+- **핵심 기반**: `make core` 완료 ([설치](../install.md#52-수동)). `ServiceMonitor` 가 Prometheus CRD 에 의존
+- **네임스페이스**: `mq` 네임스페이스와 NetworkPolicy 는 `make core` 가 적용
 - **StorageClass**: `local-path`. Kafka 는 NFS 를 권장하지 않아 dev overlay 에서 지정 (PVC: controller `1Gi`, broker `2Gi`)
 - **리소스**: controller 1개 + broker 1개. Operator, Entity Operator, exporter 를 포함한 메모리 요청 합계 약 2Gi
 
@@ -62,7 +62,7 @@ modules/mq/kafka/
 
 ## 4. 배포
 
-저장소 루트에서 `make mq` 를 실행하면 RabbitMQ, Kafka, [Kafka UI](kafka-ui.md) 를 순서대로 설치합니다. Kafka 만 설치할 때는 `make mq-bootstrap kafka` 를 실행합니다. 아래는 단계별 내용입니다.
+저장소 루트에서 `make mq` 를 실행하면 RabbitMQ, Kafka, [Kafka UI](kafka-ui.md) 를 순서대로 설치합니다. Kafka 만 설치할 때는 `make kafka` 를 실행합니다. 아래는 단계별 내용입니다.
 
 ### 4.1. Operator 배포
 
@@ -166,15 +166,15 @@ make apply   # KafkaNodePool + Kafka 배포
 
 ### 4.4. ArgoCD 로 배포
 
-`make` 대신 ArgoCD 로 배포할 때는 [Application 등록](../cicd/argocd.md#71-application-등록)의 `values` 에 `kafka-operator`, `kafka-cluster` 를 둡니다. ArgoCD 로 전체를 설치한 클러스터에서는 stack `mq` 를 추가합니다 ([ArgoCD 설치](../install-argocd.md#41-stack-추가)). ArgoCD 는 저장소의 `HEAD` 를 읽으므로 변경을 push 한 뒤 진행합니다.
+`make` 대신 ArgoCD 로 배포할 때는 [Application 등록](../cicd/argocd.md#71-application-등록)의 `values` 에 `kafka-operator`, `kafka-cluster` 를 둡니다. ArgoCD 로 전체를 설치한 클러스터에서는 stack `mq` 를 추가합니다 ([stack 추가](../install.md#81-stack-추가삭제)). ArgoCD 는 저장소의 `HEAD` 를 읽으므로 변경을 push 한 뒤 진행합니다.
 
 ```bash
-kubectl apply -k argocd-apps/overlays/dev-make   # AppProject 포함
+kubectl apply -k apps/overlays/dev-make   # AppProject 포함
 kubectl -n cicd get application kafka-operator kafka-cluster
 ```
 
 - 두 Application 을 함께 등록해도 cluster 쪽이 재시도하여 설치됨
-- `mq` 네임스페이스와 NetworkPolicy 는 ArgoCD 가 만들지 않으므로 `make mq-bootstrap` 을 먼저 실행
+- `mq` 네임스페이스와 NetworkPolicy 는 핵심 기반 설치에 포함
 
 ---
 
@@ -403,7 +403,7 @@ make -C modules/mq/kafka/operator delete
 ## 부록. 체크리스트
 
 **배포 전:**
-- [ ] `make mq-bootstrap` 실행 (`mq` 네임스페이스, NetworkPolicy)
+- [ ] `make core` 완료 (`mq` 네임스페이스, NetworkPolicy)
 - [ ] `local-path` StorageClass 존재 확인
 
 **Operator 배포:**

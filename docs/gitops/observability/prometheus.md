@@ -31,11 +31,11 @@ Prometheus Operator, Prometheus, Alertmanager, Grafana, Node Exporter, kube-stat
 
 ## 2. 사전 요구사항
 
-- **Prometheus CRD**: `make -C modules/observability/prometheus crd` 실행 완료 ([수작업 설치](../install-manual.md) 3.1 의 1단계)
+- **Prometheus CRD**: `make -C modules/observability/prometheus crd` 실행 완료 ([`make core`](../install.md#52-수동) 의 `bootstrap` 단계)
 - **TLS Secret**: `observability` 네임스페이스가 `public-tls` 복제 대상에 포함
 - **Keycloak**: `cnap` realm 에 `grafana` client 존재 (`make -C modules/identity/keycloak import-realm` 으로 생성)
 - **SMTP 서버**: Mailpit 설치 완료
-- **호스트 접근 정책**: node-exporter 는 노드 접근이 필요해 예외 네임스페이스 `node-agent` 에 배치 (`prometheus-node-exporter.namespaceOverride`) ([접근 차단 정책](../policy.md))
+- **호스트 접근 정책**: node-exporter 는 노드 접근이 필요해 예외 네임스페이스 `node-agent` 에 배치 (`prometheus-node-exporter.namespaceOverride`) ([접근 차단 정책](../reference/policy.md))
 - **DNS 등록**:
   ```
   <INGRESS_LB_IP>  grafana.cnapcloud.com prometheus.cnapcloud.com alertmanager.cnapcloud.com
@@ -84,7 +84,7 @@ modules/observability/prometheus/
 sops modules/observability/prometheus/kustomize/overlays/dev/secrets/sops/grafana.enc.env
 ```
 
-다른 파일과 값을 맞춰야 하는 항목은 [계정·키 짝](../secret-pairs.md)을 참고합니다.
+다른 파일과 값을 맞춰야 하는 항목은 [계정·키 짝](../reference/secret-pairs.md)을 참고합니다.
 
 ### 4.2. 주요 설정
 

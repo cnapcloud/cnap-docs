@@ -24,6 +24,8 @@ MinIO는 고성능 S3 호환 오브젝트 스토리지로, Helm Chart 기반 Kus
 3. Keycloak 설치 (pgcluster를 DB로 사용)
 4. **2단계**: OIDC 활성화 후 MinIO 재배포
 
+ArgoCD 로 설치하면 MinIO 가 처음부터 OIDC 설정으로 뜨므로 Keycloak 설치 후 한 번 재시작해야 합니다. `make install` 이 Keycloak 을 최대 10분 기다렸다가 재시작합니다. 개별로 켤 때는 저장소 최상위 폴더에서 `make minio-sso` 를 실행합니다.
+
 ---
 
 ## 2. 사전 요구사항
@@ -40,13 +42,11 @@ MinIO는 고성능 S3 호환 오브젝트 스토리지로, Helm Chart 기반 Kus
 ```
 modules/data/minio/
 ├── Makefile                                  # 배포 자동화 스크립트
+├── config/sso-job.yaml                       # Keycloak 로그인을 켜는 재시작 Job (make install, make minio-sso)
 └── kustomize/
     ├── base/
     │   └── helm/
     │       └── minio/                        # MinIO Helm Chart (pull로 다운로드)
-    ├── post-config/                          # Keycloak 설치 후 SSO 를 켜는 재시작 Job (minio-sso 앱)
-    │   ├── base/
-    │   └── overlays/dev/
     └── overlays/
         └── dev/
             ├── helm/
@@ -77,27 +77,9 @@ sops modules/data/minio/kustomize/base/secrets/sops/minio-root.enc.env
 
 `base/secrets/sops-secrets.yaml`이 `minio-root-secret`을 생성합니다.
 
-### 4.2 Keycloak Client 설정 (2단계)
+### 4.2 그룹과 정책
 
-2단계 OIDC 활성화 전, Keycloak 설치 완료 후에 수행합니다.
-
-Keycloak에서 `minio` Client를 다음과 같이 생성합니다.
-
-| 항목 | 값 |
-|------|----|
-| Client ID | `minio` |
-| Client authentication | On (Confidential) |
-| Valid redirect URIs | `https://minio.cnapcloud.com/oauth_callback` |
-
-**그룹 클레임 매퍼** (Client Scopes → groups):
-
-| 항목 | 값 |
-|------|----|
-| Mapper Type | `Group Membership` |
-| Token Claim Name | `groups` |
-| Full group path | Off |
-
-**그룹 생성**: 아래 그룹을 Keycloak에 미리 생성합니다. 그룹 이름과 MinIO 정책 이름이 일치해야 자동으로 매핑됩니다.
+사용자를 아래 그룹에 배정합니다. 그룹 이름이 MinIO 정책 이름과 같아 자동으로 매핑됩니다.
 
 | Keycloak 그룹 | MinIO 정책 | 허용 작업 |
 |---------------|-----------|-----------|
@@ -284,7 +266,7 @@ Keycloak 로그인 완료 후 MinIO Console로 돌아오지 않습니다.
 
 **원인**: Keycloak Client의 Valid redirect URIs가 `values-sta.yaml`의 `redirectUri`와 불일치합니다.
 
-**해결**: Keycloak Admin Console에서 `minio` Client의 Valid redirect URIs를 `https://minio.cnapcloud.com/oauth_callback`으로 확인합니다.
+**해결**: Keycloak Admin Console에서 `minio` Client의 Valid redirect URIs가 `redirectUri`를 포함하는지 확인합니다 (기본 `https://minio.cnapcloud.com/*`).
 
 ### 7.2 로그인 후 권한 없음
 
@@ -334,12 +316,6 @@ kubectl delete pvc -n data --all
 **1단계 검증:**
 - [ ] `mc admin info local/` — Drives OK 확인
 - [ ] 버킷 생성/업로드/삭제 동작 확인
-
-**2단계 배포 전 (Keycloak 설치 완료 후):**
-- [ ] Keycloak `minio` Client 생성 완료
-- [ ] groups 매퍼 추가 완료
-- [ ] `/viewer`, `/editor`, `/admin` 그룹 생성 완료
-- [ ] `clientSecret` 발급 후 `sops modules/data/minio/kustomize/overlays/dev/secrets/sops/minio-oidc.enc.env`로 `client-secret` 설정
 
 **2단계 배포:**
 - [ ] 2단계: `make apply`

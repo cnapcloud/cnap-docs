@@ -16,7 +16,7 @@ OpenSearch 3 를 Transport TLS 와 Security Plugin 을 적용해 배포합니다
 
 [Jaeger](../observability/jaeger.md)와 [Fluentd](../observability/fluentd.md)의 저장소입니다. 노드 간 통신은 TLS 로 암호화하고, HTTP(9200)는 클러스터 안에서만 쓰며 TLS 를 끕니다. dev overlay 는 단일 노드입니다.
 
-설치 순서와 ArgoCD 묶음 설치는 [수작업 설치](../install-manual.md#34-텔레메트리)(`make`)과 [ArgoCD 설치](../install-argocd.md#41-stack-추가)(ArgoCD)를 따릅니다.
+설치 순서와 ArgoCD 묶음 설치는 [수동 설치](../install.md#52-수동)(`make`)과 [stack 추가](../install.md#81-stack-추가삭제)(ArgoCD)를 따릅니다.
 
 ---
 
@@ -154,7 +154,7 @@ os -X PUT -H 'Content-Type: application/json' \
 
 **증상**: Pod 로그에 `max virtual memory areas vm.max_map_count [65530] is too low`
 
-**해결**: `sysctlInit` 은 privileged 컨테이너라 [호스트 접근 차단 정책](../policy.md)에 거부됩니다. 각 노드에서 설정합니다.
+**해결**: `sysctlInit` 은 privileged 컨테이너라 [호스트 접근 차단 정책](../reference/policy.md)에 거부됩니다. 각 노드에서 설정합니다.
 
 ```bash
 echo 'vm.max_map_count=262144' | sudo tee /etc/sysctl.d/99-opensearch.conf

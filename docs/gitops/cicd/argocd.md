@@ -14,14 +14,13 @@ Git 저장소의 선언대로 클러스터의 애플리케이션을 배포하는
 
 ## 1. 개요
 
-모듈 설치(`modules/`)와 배포 대상 목록(`argocd-apps/`)이 분리되어 있습니다. repo-server 는 SopsSecretGenerator 플러그인으로 SOPS 암호화 파일을 복호화합니다. 로그인은 Keycloak SSO 만 사용합니다.
+모듈 설치(`modules/`)와 배포 대상 목록(`apps/`)이 분리되어 있습니다. repo-server 는 SopsSecretGenerator 플러그인으로 SOPS 암호화 파일을 복호화합니다. 로그인은 Keycloak SSO 만 사용합니다.
 
 ---
 
 ## 2. 사전 요구사항
 
 - **Redis HA**: `data` 네임스페이스에 설치 (ArgoCD 내장 Redis 는 사용하지 않음)
-- **Keycloak**: `cnap` realm 의 `argocd` client 와 `admin`·`editor`·`viewer` 그룹 (realm import 로 생성)
 - **도구**: `kubectl`, `kustomize`, `helm`, `sops`, `gpg`
 - **DNS**: `argocd.cnapcloud.com` 등록
 - **TLS**: `cicd` 에 `public-tls` 복제
@@ -45,7 +44,7 @@ modules/cicd/argocd/
         ├── patches/                 # add-host-alias.yaml (kustomization 에 연결하지 않음)
         └── kustomization.yaml
 
-argocd-apps/
+apps/
 ├── base/
 │   ├── applicationset.yaml          # ApplicationSet platform: Application 목록과 순서
 │   └── project.yaml                 # AppProject 정의
@@ -120,7 +119,7 @@ NetworkPolicy 는 `bootstrap/network-policy/cicd.yaml` 에서 관리하며, 차�
 
 ### 5.4 ArgoCD 를 먼저 설치하는 방식
 
-새 클러스터에서 ArgoCD 가 나머지 모듈을 설치하게 하는 방법은 [ArgoCD 설치](../install-argocd.md) 를 따릅니다.
+새 클러스터에서 ArgoCD 가 나머지 모듈을 설치하게 하는 방법은 [ArgoCD 설치](../install.md#51-argocd) 를 따릅니다.
 
 ---
 
@@ -147,13 +146,13 @@ Secret 을 가진 Application(예: `harbor`)을 등록했을 때 UI 에 매니�
 `root` 가 AppProject 와 ApplicationSet `platform` 을 만들고, ApplicationSet 이 Application 을 만듭니다.
 
 ```bash
-kubectl apply -f argocd-apps/overlays/dev/root.yaml   # make argocd-init 이 적용. 직접 할 때는 make apps 뒤에
+kubectl apply -f apps/overlays/dev/root.yaml   # make argocd-init 이 적용. 직접 할 때는 make apps 뒤에
 ```
 
-`make` 로 설치한 클러스터에는 `overlays/dev-make` 로 필요한 Application 만 등록합니다. `values` 에 이름을 적으며 기본은 `gitops-dashboard` 입니다.
+`make` 로 설치한 클러스터에는 `overlays/dev-make` 로 필요한 Application 만 등록합니다. `make install type=manual` 은 `gitops-dashboard` 를 (`ai` 를 설치하면 `rag-api`, `dagster` 도) 자동으로 등록합니다. 다른 모듈을 개별로 등록할 때는 `values` 에 이름을 적고 적용합니다.
 
 ```bash
-kubectl apply -k argocd-apps/overlays/dev-make
+kubectl apply -k apps/overlays/dev-make
 ```
 
 > **주의**: 등록한 Application 은 바로 sync 하고 Git 에 없는 리소스를 지웁니다.
@@ -193,7 +192,7 @@ kubectl -n cicd patch application <앱> --type merge \
 
 ### 7.4 AppProject
 
-`argocd-apps/base/project.yaml` 이 프로젝트별로 저장소(`https://github.com/cnapcloud/gitops.git`)와 배포 네임스페이스를 제한합니다. 새 네임스페이스에 배포하는 Application 은 이 파일을 먼저 고치고 `make apps` 를 실행합니다.
+`apps/base/project.yaml` 이 프로젝트별로 저장소(`https://github.com/cnapcloud/gitops.git`)와 배포 네임스페이스를 제한합니다. 새 네임스페이스에 배포하는 Application 은 이 파일을 먼저 고치고 `make apps` 를 실행합니다.
 
 | 프로젝트 | 허용 네임스페이스 |
 |------|------|

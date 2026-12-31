@@ -20,7 +20,7 @@ LibreChat 의 사용자, 대화, 설정을 저장하는 데이터베이스입니
 
 ## 2. 사전 요구사항
 
-- [핵심 기반](../install-manual.md#31-핵심-기반) 설치 완료
+- [핵심 기반](../install.md#5-설치) 설치 완료
 - **도구**: `sops`
 - **StorageClass**: `local-path`
 
@@ -50,7 +50,7 @@ modules/data/mongodb/
 
 ## 4. 사전 설정
 
-LibreChat 의 `MONGO_URI` 가 여기서 정한 계정을 사용합니다. 비밀번호를 바꾸면 [계정·키 짝](../secret-pairs.md) 의 짝을 함께 바꿉니다.
+LibreChat 의 `MONGO_URI` 가 여기서 정한 계정을 사용합니다. 비밀번호를 바꾸면 [계정·키 짝](../reference/secret-pairs.md) 의 짝을 함께 바꿉니다.
 
 ```bash
 sops modules/data/mongodb/kustomize/overlays/dev/secrets/sops/mongodb-passwords.enc.env

@@ -32,9 +32,8 @@ gitops-dashboard push (main)
 
 ## 2. 사전 요구사항
 
-- `make up`, `make cicd` 가 끝난 클러스터
+- `make core`, `make cicd` 가 끝난 클러스터
 - **DNS**: `gitops.cnapcloud.com` 등록
-- `cnap` realm 의 `gitops` client 와 `admin` 그룹 (realm import 로 생성)
 - CNPG 의 `gitops` 계정과 DB (CNPG 클러스터 생성 시 함께 생성)
 
 ---
@@ -84,7 +83,7 @@ modules/cicd/dashboard/
 | `session-secret` | `overlays/dev/secrets/sops/` | 세션 쿠키 서명 |
 | `gitops-dashboard-kong-oidc` | `overlays/dev/secrets/sops/kong-oidc.enc.env` | Keycloak `gitops` client secret |
 
-다른 파일과 같은 값을 써야 하는 항목은 [계정·키 짝](../secret-pairs.md)을 봅니다.
+다른 파일과 같은 값을 써야 하는 항목은 [계정·키 짝](../reference/secret-pairs.md)을 봅니다.
 
 새 환경의 `encryption-secret` 은 다음과 같이 만듭니다.
 

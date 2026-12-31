@@ -1,6 +1,6 @@
 ---
 title: "Host Access Policy"
-sidebar_position: 4
+sidebar_position: 1
 ---
 
 `kube-system`, `node-agent` 밖에서 노드의 파일과 프로세스에 접근하는 pod 생성을 거부합니다.
@@ -92,10 +92,10 @@ EOF
 
 | 모듈 | 네임스페이스 | 걸리는 설정 | 조치 |
 |------|-------------|------------|------|
-| [OpenSearch](data/opensearch-cluster.md) | `data` | `sysctlInit` (privileged) | 비활성화 반영 완료 |
-| [ECK Elasticsearch](data/eck-ek.md) | `data` | sysctl initContainer (privileged) | `elasticsearch.yaml` 의 `initContainers` 삭제 |
-| [Prometheus](observability/prometheus.md) node-exporter | `node-agent` | `hostPath`, `hostPID` | 예외 반영 완료 |
-| [Fluentd](observability/fluentd.md) | `node-agent` | 로그 수집용 `hostPath` | 예외 반영 완료 |
+| [OpenSearch](../data/opensearch-cluster.md) | `data` | `sysctlInit` (privileged) | 비활성화 반영 완료 |
+| [ECK Elasticsearch](../data/eck-ek.md) | `data` | sysctl initContainer (privileged) | `elasticsearch.yaml` 의 `initContainers` 삭제 |
+| [Prometheus](../observability/prometheus.md) node-exporter | `node-agent` | `hostPath`, `hostPID` | 예외 반영 완료 |
+| [Fluentd](../observability/fluentd.md) | `node-agent` | 로그 수집용 `hostPath` | 예외 반영 완료 |
 | LibreChat code-sandbox | `ai` | `/sys/fs/cgroup` `hostPath` | 현재 배포 대상 아님. 추가하려면 예외 필요 |
 | binfmt | `node-agent` | privileged | 예외 네임스페이스이므로 조치 불필요 |
 

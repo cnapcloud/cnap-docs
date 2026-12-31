@@ -63,18 +63,7 @@ modules/edge/oauth2-proxy/
 
 ## 4. 사전 설정
 
-### 4.1 Keycloak Client
-
-| 항목 | 값 |
-|------|----|
-| Client ID | `oauth2-proxy` |
-| Client authentication | On |
-| Valid redirect URIs | `https://oauth2-proxy.cnapcloud.com/oauth2/callback` |
-| Client scopes | `openid`, `profile`, `email`, `groups` |
-
-> **주의**: 저장소의 realm 파일은 `redirectUris` 가 `*` 입니다. 인증 code 가 다른 주소로 전달될 수 있으므로 위 값으로 좁힙니다.
-
-### 4.2 Secret
+### 4.1 Secret
 
 `secrets/sops/oauth2-proxy.enc.env` 를 SOPS 로 편집합니다. cookie secret 은 32바이트 값입니다.
 
@@ -86,7 +75,7 @@ sops modules/edge/oauth2-proxy/kustomize/overlays/dev/secrets/sops/oauth2-proxy.
 
 `client-id`, `client-secret` 은 환경 변수 `OIDC_CLIENT_ID`, `OIDC_CLIENT_SECRET` 으로 들어가 alpha config 의 `${...}` 를 채웁니다.
 
-### 4.3 환경에 따라 바꿀 값
+### 4.2 환경에 따라 바꿀 값
 
 | 값 | 설명 |
 |------|------|

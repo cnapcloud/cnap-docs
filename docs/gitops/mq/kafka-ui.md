@@ -5,7 +5,7 @@ sidebar_position: 3
 
 Kafbat UI Helm chart를 사용한 Kafka 클러스터 웹 UI 배포 가이드입니다.
 
-- **chart**: `kafka-ui` 1.6.3, Kafbat UI v1.4.2 (kafbat.github.io/helm-charts)
+- **chart**: `kafka-ui` 1.6.3, Kafbat UI v1.5.1 (kafbat.github.io/helm-charts). 버전은 `overlays/dev/helm/values-rbac.yaml` 의 `image.tag`
 - **네임스페이스**: `mq`
 - **URL**: https://kafka.cnapcloud.com
 - **SSO**: Keycloak `cnap` realm — `kafka` client
@@ -47,38 +47,9 @@ modules/mq/kafka/ui/
 
 ## 4. 사전 설정
 
-### 4.1. Keycloak Client 등록
+### 4.1. 그룹과 권한
 
-`kafka` client 는 `cnap` realm import 에 포함되어 있고, 없으면 `make mq-bootstrap` 이 만듭니다. 설정 내용은 다음과 같습니다.
-
-| 항목 | 값 |
-|------|----|
-| Client ID | `kafka` |
-| Client Secret | `secrets/sops/kafka-ui.enc.env`의 `client-secret` 값과 동일하게 설정 |
-| Valid Redirect URIs | `https://kafka.cnapcloud.com/*` |
-| Web Origins | `https://kafka.cnapcloud.com` |
-| Standard Flow | Enabled |
-
-> **주의**: realm 파일의 Valid Redirect URIs 는 `*` 입니다. 운영 환경에서는 위 값으로 좁힙니다.
-
-### 4.2. Keycloak Groups Mapper 설정
-
-Kafbat UI가 JWT의 `groups` 클레임으로 권한을 판단하므로, Keycloak Client에 Group Membership Mapper를 추가합니다.
-
-`kafka` Client → Mappers → Add Mapper:
-
-| 항목 | 값 |
-|------|----|
-| Mapper Type | Group Membership |
-| Token Claim Name | `groups` |
-| Full group path | Off |
-| Add to ID token | On |
-| Add to access token | On |
-| Add to userinfo | On |
-
-### 4.3. Keycloak 그룹 생성
-
-`cnap` realm에 아래 그룹을 생성하고 사용자를 배정합니다.
+사용자를 아래 그룹에 배정합니다.
 
 | 그룹 | 권한 범위 |
 |------|-----------|
@@ -160,7 +131,7 @@ make apply   # Kafbat UI 배포
 
 ### 5.4. ArgoCD 로 배포
 
-[Application 등록](../cicd/argocd.md#71-application-등록)에 `kafka-ui` 를 더하거나, stack `mq` 를 추가합니다 ([ArgoCD 설치](../install-argocd.md#41-stack-추가)).
+[Application 등록](../cicd/argocd.md#71-application-등록)에 `kafka-ui` 를 더하거나, stack `mq` 를 추가합니다 ([stack 추가](../install.md#81-stack-추가삭제)).
 
 `mq` AppProject 와 Keycloak `kafka` client 가 먼저 있어야 합니다. Kafka 보다 먼저 뜨면 클러스터 연결 오류가 로그에 남고, broker 가 준비되면 연결됩니다.
 
@@ -240,13 +211,10 @@ make -C modules/mq/kafka/ui delete
 ## 부록. 체크리스트
 
 **배포 전:**
-- [ ] Keycloak `cnap` realm에 `kafka` Client 생성
-- [ ] Keycloak `kafka` Client에 Group Membership Mapper 추가 (`groups` 클레임, Full group path Off)
-- [ ] Keycloak `cnap` realm에 `admin` / `editor` / `viewer` 그룹 생성 및 사용자 배정
+- [ ] 사용자를 `admin` / `editor` / `viewer` 그룹에 배정
 - [ ] `public-tls` Secret이 `mq` 네임스페이스에 반사되어 있는지 확인
 
 **배포:**
-- [ ] `secrets/sops/kafka-ui.enc.env`의 `client-secret` 값을 Keycloak Client Secret으로 설정
 - [ ] `make preview` — Deployment, Service, Ingress 포함 확인
 - [ ] `make apply` — Kafbat UI 배포
 

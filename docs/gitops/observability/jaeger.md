@@ -121,7 +121,7 @@ kubectl -n observability delete job jaeger-spark-manual
 Jaeger 의 예제 앱을 `demo` 네임스페이스에 배포합니다. 배차 요청 하나가 여러 서비스를 거치며, 보조 container 가 5초마다 요청을 보내므로 화면을 누르지 않아도 트레이스가 쌓입니다.
 
 ```bash
-make hotrod   # ArgoCD 로 설치할 때는 stack hotrod 를 추가 (ArgoCD 설치 4.1)
+make hotrod   # ArgoCD 로 설치할 때는 stack demo 를 추가 (HotROD, React. ArgoCD 설치 4.1)
 ```
 
 - Search·Monitor 탭에서 `frontend`, `customer`, `driver`, `route` 서비스 확인

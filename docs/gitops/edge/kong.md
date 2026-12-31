@@ -23,7 +23,7 @@ Control Plane / Data Plane 분리 모드로 배포하는 API Gateway 입니다.
 
 ## 2. 사전 요구사항
 
-- `make up` 의 `oauth2-proxy` 단계까지 끝난 클러스터
+- `make core` 의 `oauth2-proxy` 단계까지 끝난 클러스터
 - `pg-cluster` 의 `kong` 사용자와 데이터베이스 (CNPG 클러스터 생성 시 함께 만들어짐)
 - DNS 등록: `kong-manager`, `kong-admin`, `kong-proxy` (`.cnapcloud.com`)
 
@@ -63,7 +63,7 @@ make -C modules/edge/kong create-tls FORCE=1                                 # C
 
 ## 5. 배포
 
-`make up` 에 포함됩니다. Kong 만 설치하거나 다시 적용할 때는 다음을 실행합니다.
+`make core` 에 포함됩니다. Kong 만 설치하거나 다시 적용할 때는 다음을 실행합니다.
 
 ```bash
 make kong

@@ -21,7 +21,7 @@ LLM 호출의 입력, 출력, 지연, 비용을 기록하는 추적 도구입니
 
 ## 2. 사전 요구사항
 
-- [핵심 기반](../install-manual.md#31-핵심-기반) 설치 완료
+- [핵심 기반](../install.md#5-설치) 설치 완료
 - **도구**: `sops`
 - **StorageClass**: `local-path` (ClickHouse)
 - **DNS**: `langfuse.cnapcloud.com` 등록
@@ -62,17 +62,7 @@ sops modules/ai/langfuse/kustomize/overlays/dev/secrets/sops/langfuse-app.enc.en
 
 **주의**: 데이터가 쌓인 뒤 `encryption-key` 를 바꾸면 저장된 API 키를 복호화할 수 없습니다.
 
-프로젝트 API 키(`langfuse-init`)는 LiteLLM, LibreChat, `rag-api` 와 같은 값이어야 합니다([계정·키 짝](../secret-pairs.md)).
-
-### 4.2 Keycloak client
-
-`cnap` realm 설정(`realm-settings.enc.json`)에 `langfuse` client 가 있어 realm import 로 만들어집니다.
-
-| 항목 | 값 |
-|------|------|
-| Client ID | `langfuse` |
-| Valid redirect URI | `https://langfuse.cnapcloud.com/api/auth/callback/keycloak` |
-| Client secret | `langfuse-app` 의 `keycloak-client-secret` 과 같은 값 |
+프로젝트 API 키(`langfuse-init`)는 LiteLLM, LibreChat, `rag-api` 와 같은 값이어야 합니다([계정·키 짝](../reference/secret-pairs.md)).
 
 ---
 

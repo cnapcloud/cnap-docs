@@ -20,7 +20,7 @@ sidebar_position: 4
 
 ## 2. 사전 요구사항
 
-- 위 의존 모듈 설치 완료. 설치 후 LiteLLM `make register-keys` 실행 (ArgoCD 는 `litellm-keys` 앱)
+- 위 의존 모듈 설치 완료. LiteLLM 의 virtual key 는 [LibreChat](librechat.md) 설치 때 등록
 - **도구**: `sops`
 - **DNS**: `rag-admin.cnapcloud.com`, `chat.cnapcloud.com` 등록
 

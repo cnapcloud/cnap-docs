@@ -24,7 +24,6 @@ ArgoCD `demo` AppProject를 통해 GitOps로 배포합니다. 이미지 태그�
 ## 2. 사전 요구사항
 
 - **Harbor**: `react-keycloak-demo` 이미지 빌드 및 푸시 완료 ([Harbor](../cicd/harbor.md))
-- **Keycloak**: `cnap` Realm 생성 완료, 관리 콘솔 접근 가능 ([Keycloak](../identity/keycloak.md))
 - **cert-manager / reflector**: `public-tls` Secret이 `demo` 네임스페이스에 복제 완료
 - **ArgoCD**: `demo` AppProject 생성 완료 (`make -C modules/cicd/argocd apps`)
 - **DNS**: `react-keycloak.cnapcloud.com` 등록 완료
@@ -49,49 +48,33 @@ modules/demo/react/
 
 ---
 
-## 4. 사전 설정
+## 4. 배포
 
-### 4.1 Keycloak Client 생성
-
-Keycloak 관리 콘솔에서 `cnap` Realm에 `react` Client를 생성합니다.
-
-| 항목 | 값 |
-|------|----|
-| Client ID | `react` |
-| Client type | OpenID Connect |
-| Client authentication | Off |
-| Standard flow | On |
-| Valid redirect URIs | `https://react-keycloak.cnapcloud.com/*` |
-| Web origins | `https://react-keycloak.cnapcloud.com` |
-
----
-
-## 5. 배포
-
-### 5.1 Namespace 생성
+### 4.1 Namespace 생성
 
 ```bash
 make namespace
 ```
 
-### 5.2 배포 실행
+### 4.2 배포 실행
 
 **ArgoCD를 통한 배포 (권장)**
 
-`argocd-apps/overlays/<환경>/kustomization.yaml` 의 `values` 에 stack `react` 를 더해 push 합니다 ([ArgoCD 설치](../install-argocd.md#41-stack-추가)).
+`setup/envs/<환경>/config.yaml` 의 `stacks` 에 `demo` 를 더하고 `make install` 을 실행합니다 ([stack 추가](../install.md#81-stack-추가삭제)).
 
 이후 `overlays/dev/kustomization.yaml` 변경 내용을 Git에 push하면 ArgoCD가 자동으로 반영합니다.
 
 **직접 배포**
 
+저장소 최상위 폴더에서 실행합니다.
+
 ```bash
-make preview DEPLOY_ENV=dev
-make apply DEPLOY_ENV=dev
+make react DEPLOY_ENV=dev
 ```
 
 ---
 
-## 6. 설치 후 검증
+## 5. 설치 후 검증
 
 브라우저에서 https://react-keycloak.cnapcloud.com 에 접속해 다음을 확인합니다.
 
@@ -101,7 +84,7 @@ make apply DEPLOY_ENV=dev
 
 ---
 
-## 7. 운영
+## 6. 운영
 
 **이미지 업데이트** 새 이미지를 Harbor에 푸시한 뒤 태그를 변경하고 Git에 push합니다.
 
@@ -113,29 +96,16 @@ images:
 
 ---
 
-## 8. Troubleshooting
-
-### 8.1 로그인 후 리다이렉트 실패
-
-**증상**: Keycloak 로그인 후 `Invalid redirect_uri` 오류
-
-**원인**: Keycloak `react` Client의 Valid redirect URIs 설정 누락
-
-**해결**: Keycloak 관리 콘솔에서 `react` Client의 Valid redirect URIs에 `https://react-keycloak.cnapcloud.com/*` 추가
-
----
-
 ## 부록. 체크리스트
 
 **사전 설정**
 - [ ] Harbor에 `react-keycloak-demo` 이미지 푸시 완료
-- [ ] Keycloak `react` Client 생성 완료 (Client authentication: Off, redirect URI 설정)
 - [ ] ArgoCD `demo` AppProject 생성 완료
 - [ ] DNS 등록 완료 (`react-keycloak.cnapcloud.com`)
 
 **배포**
 - [ ] `make namespace` 실행
-- [ ] stack `react` 추가 또는 `make apply DEPLOY_ENV=dev` 실행
+- [ ] stack `demo` 추가 또는 `make react` 실행
 
 **검증**
 - [ ] https://react-keycloak.cnapcloud.com 접속 및 Keycloak 로그인 동작 확인

@@ -29,7 +29,7 @@ LibreChat, `rag-api`, Dagster 는 모델을 직접 부르지 않고 LiteLLM 의 
 
 ## 2. 사전 요구사항
 
-- [핵심 기반](../install-manual.md#31-핵심-기반), [Local LLM Proxy](localllm.md), [Langfuse](langfuse.md) 설치 완료
+- [핵심 기반](../install.md#5-설치), [Local LLM Proxy](localllm.md), [Langfuse](langfuse.md) 설치 완료
 - **도구**: `sops`, `python3`
 - **DNS**: `litellm.cnapcloud.com` 등록
 
@@ -39,11 +39,8 @@ LibreChat, `rag-api`, Dagster 는 모델을 직접 부르지 않고 LiteLLM 의 
 
 ```
 modules/ai/litellm/
-├── Makefile                             # pull / preview / apply / register-keys
+├── Makefile                             # pull / preview / apply
 └── kustomize/
-    ├── post-config/                     # 앱의 virtual key 를 등록하는 Job
-    │   ├── base/                        # Job, register-keys.py
-    │   └── overlays/dev/
     ├── base/
     │   ├── dashboards/                  # Grafana 대시보드
     │   └── helm/litellm-helm/           # make pull 로 받는 Helm Chart
@@ -72,10 +69,9 @@ sops modules/ai/litellm/kustomize/overlays/dev/secrets/sops/litellm-credentials.
 ```bash
 make preview
 make apply
-make register-keys   # rag-api, LibreChat 을 설치한 뒤
 ```
 
-`register-keys` 는 `rag-api-credentials` 와 `librechat-credentials` Secret 의 virtual key 를 같은 값으로 등록하는 Job 입니다. ArgoCD 로 설치하면 `litellm-keys` Application 이 실행합니다. 다시 실행하면 허용 모델만 갱신합니다.
+`rag-api`, LibreChat 의 virtual key 는 `litellm-keys` Job 이 같은 값으로 LiteLLM 에 등록합니다. Job 은 [LibreChat](librechat.md) 과 함께 배포하며, 다시 실행하려면 `make -C ../librechat register-keys` 를 실행합니다.
 
 ---
 
@@ -110,7 +106,7 @@ pong
 
 **원인**: virtual key 가 LiteLLM DB 에 없음. 처음 설치했거나 DB 를 새로 만든 경우
 
-**해결**: `make register-keys` 를 실행합니다.
+**해결**: `make -C ../librechat register-keys` 를 실행합니다.
 
 ### 7.2 모델 호출이 거부됨
 
@@ -118,4 +114,4 @@ pong
 
 **원인**: virtual key 의 허용 모델에 없음
 
-**해결**: `kustomize/post-config/base/configmaps/register-keys.py` 의 `APPS` 에 모델을 추가하고 `make register-keys` 를 실행합니다.
+**해결**: `../librechat/kustomize/base/configmaps/register-keys.py` 의 `APPS` 에 모델을 추가하고 `make -C ../librechat register-keys` 를 실행합니다.

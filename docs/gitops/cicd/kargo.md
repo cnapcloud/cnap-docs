@@ -75,15 +75,7 @@ modules/cicd/kargo/
 
 ## 4. 사전 설정
 
-### 4.1 Keycloak Client
-
-`cnap` realm 의 `kargo` client 는 public client 입니다. 저장소 루트의 `make cicd-bootstrap` 이 realm 파일의 정의로 만들며, 따로 만들 때는 다음 명령을 사용합니다.
-
-```bash
-make -C modules/identity/keycloak add-client CLIENT=kargo
-```
-
-### 4.2 Secret
+### 4.1 Secret
 
 `kustomize/overlays/dev/secrets/sops/` 의 파일을 `sops` 로 편집합니다. Secret 은 모두 `cicd` 에 생성됩니다.
 
@@ -256,7 +248,7 @@ metadata:
 
 **원인**: 대상 Application 이 없거나 `kargo.akuity.io/authorized-stage` 값이 `<project>:<stage>` 와 다름
 
-**해결**: `argocd-apps/base/applicationset.yaml` 의 annotation 을 고친 뒤 push 합니다.
+**해결**: `apps/base/applicationset.yaml` 의 annotation 을 고친 뒤 push 합니다.
 
 ### 8.3 push 해도 Freight 가 생기지 않음
 

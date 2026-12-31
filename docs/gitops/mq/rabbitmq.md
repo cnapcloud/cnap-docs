@@ -22,8 +22,8 @@ Management UI는 Keycloak OAuth2와 연동하며, `groups` claim 기반으로 ad
 
 ## 2. 사전 요구사항
 
-- **핵심 기반**: `make up` 완료 ([수작업 설치](../install-manual.md)). Keycloak, Prometheus CRD, Reflector, cert-manager 에 의존
-- **네임스페이스**: `mq` 는 `bootstrap/namespaces` 에 선언되어 있고 `make mq-bootstrap` 이 NetworkPolicy 와 함께 적용
+- **핵심 기반**: `make core` 완료 ([설치](../install.md#52-수동)). Keycloak, Prometheus CRD, Reflector, cert-manager 에 의존
+- **네임스페이스**: `mq` 네임스페이스와 NetworkPolicy 는 `make core` 가 적용
 - **DNS**: `rabbit.cnapcloud.com` 을 Ingress LB IP 로 등록
 - **StorageClass**: `local-path` (dev overlay 에서 지정, 노드당 PVC `1Gi`)
 - **리소스**: 3-node 클러스터와 Operator 의 메모리 요청 합계 약 1Gi (limit 은 Pod 당 2Gi)
@@ -65,36 +65,9 @@ modules/mq/rabbitmq/
 
 ## 4. 사전 설정
 
-### 4.1. Keycloak 클라이언트 설정
+### 4.1. 그룹과 권한
 
-`rabbitmq` client 와 아래 그룹은 `cnap` realm import 에 포함되어 있고, client 가 없으면 `make mq-bootstrap` 이 만듭니다. 아래는 설정 내용입니다.
-
-**Settings 탭:**
-
-| 항목 | 값 |
-|------|---|
-| Client authentication | On (Confidential) |
-| Standard Flow | Enabled |
-| Valid Redirect URIs | `https://rabbit.cnapcloud.com/*` |
-| Web Origins | `https://rabbit.cnapcloud.com` |
-
-> **주의**: realm 파일의 Valid Redirect URIs 는 `*` 입니다. 운영 환경에서는 위 값으로 좁힙니다.
-
-**Client Scopes 탭:**
-
-`groups` scope를 Assigned 목록에 추가합니다 (Default로 설정).
-
-`groups` scope의 Mapper가 다음과 같이 구성되어 있는지 확인합니다.
-
-| 항목 | 값 |
-|------|---|
-| Mapper Type | Group Membership |
-| Token Claim Name | `groups` |
-| Full group path | Off |
-
-### 4.2. Keycloak 그룹 생성
-
-Keycloak Admin → `cnap` realm → Groups에서 아래 3개 그룹을 생성하고 사용자를 할당합니다.
+사용자를 아래 그룹에 배정합니다.
 
 | 그룹 | RabbitMQ 권한 |
 |------|--------------|
@@ -104,7 +77,7 @@ Keycloak Admin → `cnap` realm → Groups에서 아래 3개 그룹을 생성하
 
 그룹명과 권한 매핑은 RabbitMQ `advancedConfig`의 `scope_aliases`에서 관리합니다. Keycloak 그룹명은 단순 이름만 사용하면 됩니다.
 
-### 4.3. TLS Secret
+### 4.2. TLS Secret
 
 Management UI Ingress 의 `public-tls` 는 Reflector 가 `mq` 네임스페이스로 복사합니다. 직접 복사하지 않습니다.
 
@@ -122,7 +95,7 @@ kubectl apply -n system -f modules/system/cert-manager/kustomize/overlays/dev/re
 
 ## 5. 배포
 
-저장소 루트에서 `make mq` 를 실행하면 RabbitMQ, [Kafka](kafka.md), [Kafka UI](kafka-ui.md) 를 순서대로 설치합니다. RabbitMQ 만 설치할 때는 `make mq-bootstrap rabbitmq` 를 실행합니다. 아래는 단계별 내용입니다.
+저장소 루트에서 `make mq` 를 실행하면 RabbitMQ, [Kafka](kafka.md), [Kafka UI](kafka-ui.md) 를 순서대로 설치합니다. RabbitMQ 만 설치할 때는 `make rabbitmq` 를 실행합니다. 아래는 단계별 내용입니다.
 
 ### 5.1. Operator 배포
 
@@ -240,15 +213,15 @@ make apply
 
 ### 5.3. ArgoCD 로 배포
 
-`make` 대신 ArgoCD 로 배포할 때는 [Application 등록](../cicd/argocd.md#71-application-등록)의 `values` 에 `rabbitmq-operator`, `rabbitmq-cluster` 를 둡니다. ArgoCD 로 전체를 설치한 클러스터에서는 stack `mq` 를 추가합니다 ([ArgoCD 설치](../install-argocd.md#41-stack-추가)). ArgoCD 는 저장소의 내용을 읽으므로 변경을 push 한 뒤 진행합니다.
+`make` 대신 ArgoCD 로 배포할 때는 [Application 등록](../cicd/argocd.md#71-application-등록)의 `values` 에 `rabbitmq-operator`, `rabbitmq-cluster` 를 둡니다. ArgoCD 로 전체를 설치한 클러스터에서는 stack `mq` 를 추가합니다 ([stack 추가](../install.md#81-stack-추가삭제)). ArgoCD 는 저장소의 내용을 읽으므로 변경을 push 한 뒤 진행합니다.
 
 ```bash
-kubectl apply -k argocd-apps/overlays/dev-make   # AppProject 포함
+kubectl apply -k apps/overlays/dev-make   # AppProject 포함
 kubectl -n cicd get application rabbitmq-operator rabbitmq-cluster
 ```
 
 - 두 Application 을 함께 등록해도 cluster 쪽이 재시도하여 설치됨
-- `mq` 네임스페이스, NetworkPolicy, Keycloak client 는 ArgoCD 가 만들지 않으므로 `make mq-bootstrap` 을 먼저 실행
+- `mq` 네임스페이스와 NetworkPolicy 는 핵심 기반 설치에 포함
 - `targetRevision` 이 `HEAD` 가 아니면 해당 브랜치를 삭제하기 전에 `HEAD` 로 변경
 
 ---
@@ -475,16 +448,11 @@ kubectl -n mq delete secret cluster-operator-webhook-server-cert
 ## 부록. 체크리스트
 
 **Operator 배포 전:**
-- [ ] `make mq-bootstrap` 실행 (`mq` 네임스페이스, NetworkPolicy)
+- [ ] `make core` 완료 (`mq` 네임스페이스, NetworkPolicy)
 - [ ] `public-tls` Secret 이 `mq` 네임스페이스에 반사되었는지 확인
 
 **Keycloak 설정:**
-- [ ] `rabbitmq` 클라이언트 생성 (Client authentication: On)
-- [ ] Valid Redirect URIs: `https://rabbit.cnapcloud.com/*`
-- [ ] Web Origins: `https://rabbit.cnapcloud.com` (슬래시 2개 확인)
-- [ ] `groups` Client Scope 할당 (Default)
-- [ ] Group Membership mapper 설정 (Full group path: Off)
-- [ ] `admin` / `editor` / `viewer` 그룹 생성 및 사용자 할당
+- [ ] 사용자를 `admin` / `editor` / `viewer` 그룹에 배정
 
 **Operator 배포:**
 - [ ] `make preview` — 네임스페이스 `mq` 적용 확인
@@ -492,7 +460,6 @@ kubectl -n mq delete secret cluster-operator-webhook-server-cert
 - [ ] `kubectl get crd rabbitmqclusters.rabbitmq.com` — CRD 등록 확인
 
 **클러스터 배포:**
-- [ ] `rabbitmq-secret.enc.yaml` 의 `client_secret` 이 Keycloak client 와 같은지 확인
 - [ ] `make preview` 확인
 - [ ] `make apply` — 클러스터 생성
 - [ ] `kubectl get rabbitmqcluster -n mq` — `ALLREPLICASREADY: True`, `quorumStatus: ok` 확인

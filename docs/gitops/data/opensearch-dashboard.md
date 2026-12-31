@@ -21,7 +21,6 @@ OpenSearch 데이터를 조회하는 웹 UI 를 Keycloak OIDC 인증과 함께 �
 
 ## 2. 사전 요구사항
 
-- **Keycloak client**: `opensearch` (`cnap` realm import 에 포함)
 - **DNS**: `opensearch.cnapcloud.com`
 
 ---

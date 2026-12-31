@@ -142,7 +142,7 @@ sops -d modules/identity/keycloak/kustomize/overlays/dev/secrets/sops/keycloak.e
 
 파일의 `admin-password` 를 바꿔도 이미 만들어진 계정의 비밀번호는 바뀌지 않습니다. Keycloak 에서 변경한 뒤 파일을 같은 값으로 맞춥니다.
 
-`modules/identity/keycloak/config/realm-settings.enc.json` 은 `cnap` realm 설정이며 client secret 이 암호화되어 있습니다. 적용 방법은 4.6을 참고합니다. secret 값은 앱의 SOPS 파일과 같아야 합니다([계정·키 짝](../secret-pairs.md)).
+`modules/identity/keycloak/config/realm-settings.enc.json` 은 `cnap` realm 설정이며 client secret 이 암호화되어 있습니다. 적용 방법은 4.6을 참고합니다. secret 값은 앱의 SOPS 파일과 같아야 합니다([계정·키 짝](../reference/secret-pairs.md)).
 
 **KC_OPTIMIZED 설정**
 
@@ -331,7 +331,7 @@ curl -s https://keycloak.cnapcloud.com/realms/master/metrics | head -5
 
 ### 6.1 Client 등록 (Grafana 연동 예시)
 
-> **참고**: `make import-realm` (4.6)을 실행했다면 플랫폼 모듈의 client, scope, 그룹이 이미 있습니다. 6.1 ~ 6.3 은 새로 추가할 때 사용합니다.
+> **참고**: 플랫폼 모듈의 client, scope, 그룹은 설치할 때 만들어집니다. 6.1 ~ 6.3 은 새로 추가할 때만 사용합니다.
 
 **계속 사용할 client 추가** `cnap` realm 의 client 는 `modules/identity/keycloak/config/realm-settings.enc.json` 이 원본입니다. 콘솔에서만 만든 client 는 클러스터를 새로 설치하면 생기지 않으므로 다음 순서로 추가합니다.
 
@@ -373,7 +373,7 @@ Keycloak Admin → `cnap` realm → **Clients** → **Create client**
 | Client type | `OpenID Connect` |
 | Client authentication | On |
 | Home URL | `https://grafana.cnapcloud.com` |
-| Valid redirect URIs | `*` |
+| Valid redirect URIs | `https://grafana.cnapcloud.com/*` |
 | Valid post logout redirect URIs | `+` |
 | Web origins | `https://grafana.cnapcloud.com` |
 
@@ -611,8 +611,5 @@ kubectl delete namespace security
 - [ ] Metrics 엔드포인트 응답 확인
 
 **Keycloak 설정:**
-- [ ] Client 등록 (각 서비스별)
-- [ ] `groups` Client Scope 설정 및 Client에 할당
-- [ ] 그룹 생성 (`admin`, `editor`, `viewer`)
 - [ ] 사용자 생성 및 그룹 할당
 - [ ] Metrics Event Listener (`metrics-listener`) 활성화

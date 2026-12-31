@@ -32,7 +32,7 @@ Keycloak 계정으로 로그인해 사용하는 채팅 화면입니다.
 
 ## 2. 사전 요구사항
 
-- 위 의존 모듈 설치 완료. 설치 후 LiteLLM `make register-keys` 실행 (ArgoCD 는 `litellm-keys` 앱)
+- 위 의존 모듈 설치 완료. LiteLLM 의 virtual key 는 함께 배포하는 `litellm-keys` Job 이 등록
 - **도구**: `sops`
 - **StorageClass**: `local-path`
 - **DNS**: `chat.cnapcloud.com`, `chat-admin.cnapcloud.com` 등록
@@ -103,7 +103,7 @@ CronJob 이 매주 일요일 03:00 에 90일이 지난 대화를 삭제합니다
 
 **원인**: LiteLLM 의 librechat virtual key 에 `bge-m3` 가 허용되지 않았거나 `RAG_OPENAI_API_KEY` 값이 다름
 
-**해결**: `make -C ../litellm register-keys` 를 실행합니다.
+**해결**: `make register-keys` 를 실행합니다.
 
 ### 8.2 MCP 도구가 보이지 않음
 
