@@ -30,7 +30,7 @@ sidebar_position: 3
 ## 2. 사전 요구사항
 
 - **OpenSearch 계정**: `fluentd` ([OpenSearch](../data/opensearch-cluster.md) 4.1)
-- **호스트 접근 정책**: `hostPath` 를 위해 `node-agent` 가 예외 ([접근 차단 정책](../reference/policy.md))
+- **호스트 접근 정책**: `hostPath` 를 위해 `node-agent` 가 예외 ([접근 차단 정책](../setup/policy.md))
 
 ---
 

@@ -23,7 +23,8 @@ ArgoCD `demo` AppProject를 통해 GitOps로 배포합니다. 이미지 태그�
 
 ## 2. 사전 요구사항
 
-- **Harbor**: `react-keycloak-demo` 이미지 빌드 및 푸시 완료 ([Harbor](../cicd/harbor.md))
+- **Harbor**: `react-keycloak-demo` 이미지 빌드 및 푸시 완료 ([Harbor](../cicd/harbor.md)). Jenkins 의 `react-keycloak-demo` job 이 [소스 저장소](https://github.com/cnapcloud/react-keycloak-demo)의 `main` 을 빌드
+- **httpbin**: 예제 앱이 호출하는 API. `demo` stack 에 포함되며, `make react` 로 하나만 배포할 때는 `make httpbin` 도 실행
 - **cert-manager / reflector**: `public-tls` Secret이 `demo` 네임스페이스에 복제 완료
 - **ArgoCD**: `demo` AppProject 생성 완료 (`make -C modules/cicd/argocd apps`)
 - **DNS**: `react-keycloak.cnapcloud.com` 등록 완료
@@ -86,7 +87,7 @@ make react DEPLOY_ENV=dev
 
 ## 6. 운영
 
-**이미지 업데이트** 새 이미지를 Harbor에 푸시한 뒤 태그를 변경하고 Git에 push합니다.
+**이미지 업데이트** 소스 저장소의 `main` 에 push 하면 Jenkins 가 `g<SHA 7자리>` 태그로 빌드하고, Kargo 의 `react-dev` Stage 가 `overlays/dev` 의 태그를 커밋합니다 ([Kargo](../cicd/kargo.md)). 태그를 직접 고치지 않습니다.
 
 ```yaml
 images:

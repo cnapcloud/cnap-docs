@@ -154,7 +154,7 @@ os -X PUT -H 'Content-Type: application/json' \
 
 **증상**: Pod 로그에 `max virtual memory areas vm.max_map_count [65530] is too low`
 
-**해결**: `sysctlInit` 은 privileged 컨테이너라 [호스트 접근 차단 정책](../reference/policy.md)에 거부됩니다. 각 노드에서 설정합니다.
+**해결**: `sysctlInit` 은 privileged 컨테이너라 [호스트 접근 차단 정책](../setup/policy.md)에 거부됩니다. 각 노드에서 설정합니다.
 
 ```bash
 echo 'vm.max_map_count=262144' | sudo tee /etc/sysctl.d/99-opensearch.conf

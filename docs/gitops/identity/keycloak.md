@@ -142,7 +142,7 @@ sops -d modules/identity/keycloak/kustomize/overlays/dev/secrets/sops/keycloak.e
 
 파일의 `admin-password` 를 바꿔도 이미 만들어진 계정의 비밀번호는 바뀌지 않습니다. Keycloak 에서 변경한 뒤 파일을 같은 값으로 맞춥니다.
 
-`modules/identity/keycloak/config/realm-settings.enc.json` 은 `cnap` realm 설정이며 client secret 이 암호화되어 있습니다. 적용 방법은 4.6을 참고합니다. secret 값은 앱의 SOPS 파일과 같아야 합니다([계정·키 짝](../reference/secret-pairs.md)).
+`modules/identity/keycloak/config/realm-settings.enc.json` 은 `cnap` realm 설정이며 client secret 이 암호화되어 있습니다. 적용 방법은 4.6을 참고합니다. secret 값은 앱의 SOPS 파일과 같아야 합니다([계정·키 짝](../setup/secret-pairs.md)).
 
 **KC_OPTIMIZED 설정**
 

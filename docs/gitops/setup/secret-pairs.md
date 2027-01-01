@@ -1,11 +1,11 @@
 ---
 title: "Secret Pairs"
-sidebar_position: 2
+sidebar_position: 3
 ---
 
 ## 1. 개요
 
-같은 값을 여러 SOPS 파일에 나눠 넣는 항목의 목록입니다. 새 환경에서 `make setup NEW=1` 을 실행하면 짝이 함께 만들어지며, 손으로 바꿀 때는 표의 모든 곳을 같이 바꿉니다. 값은 문서에 적지 않으며 `sops <파일>` 로 열어 확인합니다.
+같은 값을 여러 SOPS 파일에 나눠 넣는 항목의 목록입니다. `make setup` 을 실행하면 짝이 함께 만들어지며, 손으로 바꿀 때는 표의 모든 곳을 같이 바꿉니다. 값은 문서에 적지 않으며 `sops <파일>` 로 열어 확인합니다.
 
 파일 경로 표기에서 `<모듈>: <파일>` 은 `<모듈>/kustomize/overlays/dev/secrets/sops/<파일>.enc.env` 입니다. `(base)` 가 붙으면 `overlays/dev` 대신 `base` 입니다.
 

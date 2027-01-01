@@ -24,7 +24,7 @@ MinIO는 고성능 S3 호환 오브젝트 스토리지로, Helm Chart 기반 Kus
 3. Keycloak 설치 (pgcluster를 DB로 사용)
 4. **2단계**: OIDC 활성화 후 MinIO 재배포
 
-ArgoCD 로 설치하면 MinIO 가 처음부터 OIDC 설정으로 뜨므로 Keycloak 설치 후 한 번 재시작해야 합니다. `make install` 이 Keycloak 을 최대 10분 기다렸다가 재시작합니다. 개별로 켤 때는 저장소 최상위 폴더에서 `make minio-sso` 를 실행합니다.
+ArgoCD 로 설치하면 MinIO 가 처음부터 OIDC 설정으로 뜨므로 Keycloak 설치 후 한 번 재시작해야 합니다. `make install` 이 Keycloak 을 최대 20분 기다렸다가 재시작합니다. 개별로 켤 때는 저장소 최상위 폴더에서 `make minio-sso` 를 실행합니다.
 
 ---
 

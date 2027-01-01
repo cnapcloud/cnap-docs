@@ -77,7 +77,7 @@ htpasswd -nbB admin@cnapcloud.com '<SMTP 패스워드>'
 sops modules/demo/mailpit/kustomize/overlays/dev/secrets/sops/smtp-auth.enc.env
 ```
 
-> **주의**: 발송하는 쪽에는 같은 패스워드가 평문(SOPS 암호화)으로 필요합니다. 변경할 때는 [계정·키 짝](../reference/secret-pairs.md)의 SMTP 항목을 모두 바꿉니다.
+> **주의**: 발송하는 쪽에는 같은 패스워드가 평문(SOPS 암호화)으로 필요합니다. 변경할 때는 [계정·키 짝](../setup/secret-pairs.md)의 SMTP 항목을 모두 바꿉니다.
 
 ---
 

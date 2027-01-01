@@ -68,7 +68,8 @@ modules/cicd/kargo/
         ├── project.yaml            # Project, 자동 승격 정책, editor 권한
         ├── keycloak-usp.yaml       # keycloak-user-storage → keycloak
         ├── rag-api.yaml            # rag-ent-api, rag-admin → rag-api, dagster
-        └── gitops-dashboard.yaml   # backend, frontend → gitops-dashboard
+        ├── gitops-dashboard.yaml   # backend, frontend → gitops-dashboard
+        └── react.yaml              # react-keycloak-demo → react
 ```
 
 ---
@@ -179,7 +180,7 @@ kubectl -n kargo get warehouses,stages,freight,promotions
 
 ### 6.4 로그인
 
-`https://kargo.cnapcloud.com` 에서 Keycloak 로그인 후 `kargo` Project 와 Stage 4개가 표시되어야 합니다.
+`https://kargo.cnapcloud.com` 에서 Keycloak 로그인 후 `kargo` Project 와 Stage 5개가 표시되어야 합니다.
 
 ---
 
@@ -219,7 +220,7 @@ metadata:
 
 | 대상 | step | 사용 예 |
 |------|------|------|
-| `kustomization.yaml` 의 `images` | `kustomize-set-image` | keycloak, rag-api, gitops-dashboard |
+| `kustomization.yaml` 의 `images` | `kustomize-set-image` | keycloak, rag-api, gitops-dashboard, react |
 | Helm values 의 필드 | `yaml-update` | dagster (태그가 run pod 의 환경변수에도 쓰임) |
 
 앱 파이프라인은 태그를 `g` + git SHA 7자리(`g8701586`)로 push 하고 같은 태그를 다시 쓰지 않습니다. SHA 가 숫자로만 되면(`8701586`, 약 4%) Kargo, YAML, Helm 이 태그를 숫자로 읽어 승격이 `Expected: string, given: integer` 로 실패하기 때문에 `g` 를 붙입니다. Warehouse 의 태그 조건 `^g?[0-9a-f]{7}$` 은 이전 형식의 이미지도 받으며, 이 이미지를 위해 Stage 의 `tag` 는 `${{ quote(...) }}` 로 씁니다.
@@ -246,7 +247,7 @@ metadata:
 
 **증상**: Promotion 이 `Errored`, 메시지에 Application 권한 오류
 
-**원인**: 대상 Application 이 없거나 `kargo.akuity.io/authorized-stage` 값이 `<project>:<stage>` 와 다름
+**원인**: 대상 Application 이 없거나 `kargo.akuity.io/authorized-stage` 값이 `<project>:<stage>` 와 다름. `rag-dev` 는 `ai`, `react-dev` 는 `demo` stack 을 설치해야 대상이 생김
 
 **해결**: `apps/base/applicationset.yaml` 의 annotation 을 고친 뒤 push 합니다.
 

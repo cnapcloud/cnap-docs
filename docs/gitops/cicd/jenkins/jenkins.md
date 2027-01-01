@@ -143,7 +143,7 @@ kubectl -n cicd logs jenkins-0 -c jenkins | grep -E "SEVERE|fully up and running
 
 1. `https://jenkins.cnapcloud.com` 에서 Keycloak 로그인
 2. **Manage Jenkins** > **Credentials** 에 `github-password`, `github-token`, `harbor-robot` 확인
-3. 첫 화면에 `keycloak-user-storage`, `rag-ent-api`, `gitops-dashboard-backend`, `gitops-dashboard-frontend` Job 이 있고 branch scan 성공
+3. 첫 화면에 `keycloak-user-storage`, `rag-ent-api`, `gitops-dashboard-backend`, `gitops-dashboard-frontend`, `react-keycloak-demo` Job 이 있고 branch scan 성공
 
 ### 6.3 빌드
 

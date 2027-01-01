@@ -83,7 +83,7 @@ modules/cicd/dashboard/
 | `session-secret` | `overlays/dev/secrets/sops/` | 세션 쿠키 서명 |
 | `gitops-dashboard-kong-oidc` | `overlays/dev/secrets/sops/kong-oidc.enc.env` | Keycloak `gitops` client secret |
 
-다른 파일과 같은 값을 써야 하는 항목은 [계정·키 짝](../reference/secret-pairs.md)을 봅니다.
+다른 파일과 같은 값을 써야 하는 항목은 [계정·키 짝](../setup/secret-pairs.md)을 봅니다.
 
 새 환경의 `encryption-secret` 은 다음과 같이 만듭니다.
 

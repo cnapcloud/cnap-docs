@@ -62,7 +62,7 @@ sops modules/ai/langfuse/kustomize/overlays/dev/secrets/sops/langfuse-app.enc.en
 
 **주의**: 데이터가 쌓인 뒤 `encryption-key` 를 바꾸면 저장된 API 키를 복호화할 수 없습니다.
 
-프로젝트 API 키(`langfuse-init`)는 LiteLLM, LibreChat, `rag-api` 와 같은 값이어야 합니다([계정·키 짝](../reference/secret-pairs.md)).
+프로젝트 API 키(`langfuse-init`)는 LiteLLM, LibreChat, `rag-api` 와 같은 값이어야 합니다([계정·키 짝](../setup/secret-pairs.md)).
 
 ---
 

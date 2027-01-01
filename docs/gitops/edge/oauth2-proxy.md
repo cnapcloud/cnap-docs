@@ -57,7 +57,7 @@ modules/edge/oauth2-proxy/
         └── secrets/                   # oauth2-proxy.enc.env
 ```
 
-인증 확인용 httpbin 은 `modules/demo/httpbin/` 에 있습니다.
+인증 확인용 httpbin 은 `modules/demo/httpbin/` 에 있으며 `demo` stack 에 포함됩니다.
 
 ---
 
@@ -90,12 +90,14 @@ sops modules/edge/oauth2-proxy/kustomize/overlays/dev/secrets/sops/oauth2-proxy.
 ```bash
 make -C modules/edge/oauth2-proxy preview
 make -C modules/edge/oauth2-proxy apply    # 또는 make oauth2-proxy
-make httpbin                               # 인증 확인용 (선택)
+make httpbin                               # 인증 확인용 (demo stack, 선택)
 ```
 
 ---
 
 ## 6. 설치 후 검증
+
+> **참고**: 아래 확인은 httpbin 을 사용합니다. `demo` stack 을 설치하지 않았으면 저장소 최상위 폴더에서 `make httpbin` 을 먼저 실행합니다.
 
 ### 6.1 상태와 차단 확인
 

@@ -357,6 +357,17 @@ rm cloudflare-api-token.env
 make apply
 ```
 
+### 7.3 인증서 백업
+
+같은 인증서는 1주에 5번까지만 발급됩니다. 클러스터나 `system` 네임스페이스를 지우기 전에 저장소 루트에서 저장합니다.
+
+```bash
+make cert-backup      # public-tls 를 ~/public-tls-backup.yaml 에 저장 (개인 키 포함)
+```
+
+- `make install`, `make core`: 클러스터에 `public-tls`가 없고 이 파일이 있으면 자동으로 넣음
+- 파일이 다른 곳에 있으면 `CERT_BACKUP=<경로>`로 지정
+
 ---
 
 ## 8. Troubleshooting

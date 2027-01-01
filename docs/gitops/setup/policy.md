@@ -1,6 +1,6 @@
 ---
 title: "Host Access Policy"
-sidebar_position: 1
+sidebar_position: 4
 ---
 
 `kube-system`, `node-agent` 밖에서 노드의 파일과 프로세스에 접근하는 pod 생성을 거부합니다.

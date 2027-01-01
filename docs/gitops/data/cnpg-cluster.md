@@ -164,7 +164,7 @@ cluster:
 
 role을 추가할 때는 `postInitSQL`에 비밀번호 없는 `CREATE ROLE`을 넣고, 비밀번호는 `roles.sql`에 `ALTER ROLE <name> PASSWORD '...';`로 덧붙입니다. 초기화 SQL은 클러스터를 처음 만들 때만 실행됩니다.
 
-생성하는 계정과 DB는 `keycloak`, `argocd`, `kong`, `harbor`, `dagster`, `rag_api`, `litellm`, `langfuse`, `gitops`(dashboard)입니다. 비밀번호를 함께 써야 하는 앱 파일은 [계정·키 짝](../reference/secret-pairs.md)을 참고합니다.
+생성하는 계정과 DB는 `keycloak`, `argocd`, `kong`, `harbor`, `dagster`, `rag_api`, `litellm`, `langfuse`, `gitops`(dashboard)입니다. 비밀번호를 함께 써야 하는 앱 파일은 [계정·키 짝](../setup/secret-pairs.md)을 참고합니다.
 
 이미 만들어진 클러스터에 계정을 추가할 때는 primary Pod 의 `psql` 에서 직접 실행합니다.
 
