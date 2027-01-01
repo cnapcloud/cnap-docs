@@ -173,6 +173,7 @@ sops -d modules/identity/keycloak/kustomize/overlays/dev/secrets/sops/keycloak.e
 | MinIO 콘솔에 Keycloak 로그인 버튼이 없음 | `core`가 모두 `Healthy`인지 확인하고 `make install` 다시 실행 |
 | `differs from origin/main` | pull 후 바뀐 파일을 commit, push 하거나 치움 |
 | 설치가 `OutOfSync`, `Missing`에서 멈춤 | `make status`에서 `Healthy`가 아닌 앱 중 `STEP`이 가장 앞인 것을 해결. `cicd`는 대개 Jenkins 첫 빌드 대기 |
+| 앱의 `SYNC`가 `Unknown`이고 오류에 `could not decrypt`와 `(cached)`가 있음 | 복호화 실패 결과가 캐시에 남음. `kubectl -n cicd annotate applications.argoproj.io --all argocd.argoproj.io/refresh=hard --overwrite`로 모든 앱을 hard refresh |
 | 새 커밋이 반영되지 않고 sync가 `Running` | UI의 **SYNC STATUS** → **Terminate**, 이어서 **SYNC** |
 
 `ai`를 설치하지 않으면 Grafana의 `ClickHouse` 데이터소스는 연결되지 않습니다. Alerta는 이 저장소에 없어 Alertmanager의 `alerta-receiver` 전송도 실패합니다. 다른 동작에는 영향이 없습니다.
