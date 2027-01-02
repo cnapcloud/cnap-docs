@@ -12,7 +12,7 @@ Kubernetes 클러스터에 GitOps 플랫폼을 설치합니다. 1장부터 6장�
 
 | 준비물 | 조건 |
 |------|------|
-| Kubernetes | 1.30 이상, 워커 3개 이상 (amd64 포함), 기본 StorageClass와 `local-path` |
+| Kubernetes | 1.30 이상, 워커 3개 이상, 기본 StorageClass와 `local-path` |
 | 메모리 | `ai`까지 요청 합계 약 16Gi, 빌드 중 최대 4.5Gi 추가 |
 | 작업 PC | `git`, `make`, `curl`. macOS에 `gpg`가 없으면 Homebrew |
 
@@ -21,6 +21,8 @@ Kubernetes 클러스터에 GitOps 플랫폼을 설치합니다. 1장부터 6장�
 - 이 저장소의 fork, GitHub token(저장소 읽기·쓰기, ghcr.io pull)
 - Cloudflare에서 관리하는 도메인, Cloudflare API token(DNS 편집)
 - MetalLB를 설치하면 MetalLB에 줄 빈 IP 범위
+
+클러스터의 기본 StorageClass가 이미 block storage인 경우는 `local-path` 대신 그 StorageClass를 씁니다 ([9.5](#95-기본-storageclass가-이미-block-storage인-경우)).
 
 ---
 
@@ -258,3 +260,9 @@ make cert-backup      # 이 PC의 ~/public-tls-backup.yaml에 저장 (개인 키
 ### 9.4 배포 환경 설정
 
 기본은 `dev`이며 `export DEPLOY_ENV=<환경>`으로 바꿉니다. `setup/envs/`, `apps/overlays/`, `modules/…/overlays/`의 해당 환경 폴더를 읽습니다. `stg`, `prd`는 대부분의 모듈에 overlay가 없는 예제라 아직 설치할 수 없습니다.
+
+### 9.5 기본 StorageClass가 이미 block storage인 경우
+
+이 설치는 기본 StorageClass를 NFS로 씁니다. NFS는 공유 파일 접근에는 적합하지만, PostgreSQL·Kafka처럼 fsync와 파일 잠금에 민감한 워크로드에는 권장되지 않습니다. 이 문제로 영향받을 수 있는 모듈(`data/cnpg-cluster`, `data/mongodb`, `data/opensearch-cluster`, `data/qdrant`, `ai/langfuse`, `ai/librechat`, `mq/rabbitmq`, `mq/kafka`)은 대신 로컬 block storage인 `local-path`를 씁니다.
+
+클러스터의 기본 StorageClass가 이미 고성능 block storage(SSD·NVMe 등)라면 `local-path`를 따로 쓸 이유가 없습니다. 이때는 위 모듈의 `storageClassName`(또는 `storageClass`) 값을 `local-path` 대신 기본 StorageClass 이름으로 바꿉니다.
