@@ -69,7 +69,7 @@ modules/identity/keycloak/
                 │   ├── deployment.yaml  # 사용자 스토리지 SPI 서비스
                 │   └── service.yaml
                 └── inicis-mock/
-                    ├── deployment.yaml  # Inicis 결제 Mock 서버 (dev 전용)
+                    ├── deployment.yaml  # 간편인증(KG 이니시스) Mock 서버 (dev 전용)
                     ├── service.yaml
                     └── ingress.yaml     # inicis.cnapcloud.com
 ```
@@ -478,7 +478,15 @@ Keycloak Admin → `cnap` realm → **Realm settings** → **Events** → **Even
 
 네이버 로그인을 사용하지 않으면 `naver` provider 를 비활성화합니다.
 
+**참고**: realm 파일의 `naver` Client ID 는 `make setup` 이 만든 값이 아니라 이전부터 적혀 있던 고정값입니다. 본인의 네이버 애플리케이션 값이 아니면 바꿉니다.
+
 **주의**: `realm-settings.enc.json` 은 편집기로 직접 고치지 않고 `sops` 로 엽니다. 평문 항목인 `clientId` 도 직접 고치면 무결성 검사(MAC)에 걸려 복호화되지 않습니다. `clientSecret` 은 암호화 대상 키가 아니므로 실제 값을 파일에 넣지 않습니다.
+
+### 6.7 간편인증 (목업)
+
+로그인 화면의 **간편인증**(`kg-inicis`)은 dev 시험용 목업입니다. KG 이니시스가 아니라 클러스터의 `inicis-mock-server`(`https://inicis.cnapcloud.com`)에 연결되며, 실제 본인인증을 하지 않습니다.
+
+실제 서비스에는 KG 이니시스와 계약해 받은 상점 ID(`mid`)와 키가 필요합니다. 목업인지는 `realm-settings.enc.json` 의 `kg-inicis` 에서 `environment` 가 `MOCK` 인지로 확인합니다.
 
 ---
 

@@ -46,7 +46,7 @@ modules/cicd/argocd/
 
 apps/
 ├── base/
-│   ├── applicationset.yaml          # ApplicationSet platform: Application 목록과 순서
+│   ├── applicationset.yaml          # ApplicationSet gitops-platform: Application 목록과 순서
 │   └── project.yaml                 # AppProject 정의
 └── overlays/<환경>/
     ├── kustomization.yaml           # 환경 값(env), 설치할 stack
@@ -143,7 +143,7 @@ Secret 을 가진 Application(예: `harbor`)을 등록했을 때 UI 에 매니�
 
 ### 7.1 Application 등록
 
-`root` 가 AppProject 와 ApplicationSet `platform` 을 만들고, ApplicationSet 이 Application 을 만듭니다.
+`root` 가 AppProject 와 ApplicationSet `gitops-platform` 을 만들고, ApplicationSet 이 Application 을 만듭니다.
 
 ```bash
 kubectl apply -f apps/overlays/dev/root.yaml   # make argocd-init 이 적용. 직접 할 때는 make apps 뒤에
@@ -175,7 +175,7 @@ kubectl apply -k apps/overlays/dev-make
 | `syncOptions`, `retry`, `prune`, `annotations`, `ignoreDifferences` | 기본값과 다를 때만 |
 
 - 순서는 `strategy.rollingSync.steps` 가 정함. 새 `wave` 는 step 도 추가해야 하며, step 에 없는 Application 은 자동으로 sync 되지 않음
-- 순서는 ApplicationSet `platform` 안에서만 적용됨
+- 순서는 ApplicationSet `gitops-platform` 안에서만 적용됨
 - 설치하지 않는 stack 의 step 은 `InvalidRolloutConfig` 조건으로 표시되며 설치에는 영향 없음
 - Progressive Syncs 는 Beta 기능. `configs.params` 의 `applicationsetcontroller.enable.progressive.syncs` 로 켬
 - `ai` 없이 설치하면 `kargo-pipelines` 의 `rag-api` 승격은 실패

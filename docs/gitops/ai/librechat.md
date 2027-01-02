@@ -5,8 +5,8 @@ sidebar_position: 6
 
 Keycloak 계정으로 로그인해 사용하는 채팅 화면입니다.
 
-- **버전**: `v0.8.7-patch-10` (`cnapcloud/librechat`)
-- **Helm Chart 버전**: `2.0.5`
+- **버전**: `v0.9.0-patch-02` (`cnapcloud/librechat`)
+- **Helm Chart 버전**: `3.2.7`
 - **네임스페이스**: `ai`
 - **접속 URL**: `https://chat.cnapcloud.com`, `https://chat-admin.cnapcloud.com` (관리 화면)
 - **의존성**: [Redis HA](../data/redis-ha.md), [Keycloak](../identity/keycloak.md), [Mailpit](../demo/mailpit.md), [MongoDB](../data/mongodb.md), [Langfuse](langfuse.md), [LiteLLM](litellm.md), [RAG API](rag-api.md)
@@ -23,10 +23,15 @@ Keycloak 계정으로 로그인해 사용하는 채팅 화면입니다.
 | `meilisearch` | 대화 검색 |
 | `searxng` | 웹 검색 |
 | `kubernetes-mcp-server` | 클러스터 조회 도구 (`view` 권한) |
-| `librechat-exporter` | Prometheus 지표 |
+| `librechat-exporter` | 사용자, 대화, 도구 사용 지표. Grafana 의 **LibreChat / Usage** 에 표시 |
 | `admin-panel` | 관리 화면 |
 
-로그인은 Keycloak 의 `editor`, `viewer` 그룹만 허용하며 `admin` 그룹은 관리자 권한을 받습니다.
+로그인은 Keycloak 으로만 하며, 접속, 세션 만료, 로그아웃 시 모두 Keycloak 로그인 화면으로 이동합니다.
+
+- `editor`, `viewer` 그룹: 로그인 허용
+- `admin` 그룹: 관리자 권한. 로그인하려면 `editor` 나 `viewer` 에도 포함
+
+권한, Agent, MCP 서버의 자세한 설정은 `modules/ai/librechat/readme.md` 에 있습니다.
 
 ---
 
@@ -43,18 +48,18 @@ Keycloak 계정으로 로그인해 사용하는 채팅 화면입니다.
 
 ```
 modules/ai/librechat/
-├── Makefile                             # pull / preview / apply / delete
+├── Makefile                             # pull / preview / apply / register-keys / delete
 ├── docker/patches/                      # 패치 이미지 빌드
 └── kustomize/
     ├── base/
     │   ├── dashboards/                  # Grafana 대시보드
     │   ├── resources/                   # admin, searxng, exporter, 정리 CronJob
-    │   └── secrets/sops/                # admin, meilisearch, pgvector 비밀값
+    │   └── secrets/sops/                # admin, meilisearch, pgvector 시크릿
     └── overlays/dev/
         ├── configmaps/librechat-config.yaml # 모델, MCP, 웹 검색
         ├── helm/values-dev.yaml             # SSO, 메일, 저장소
         ├── resources/k8s-mcp.yaml           # Kubernetes MCP 서버
-        └── secrets/sops/                    # DB 접속, SSO, virtual key
+        └── secrets/sops/                    # DB 접속, SSO, virtual key, exporter
 ```
 
 ---
@@ -63,7 +68,7 @@ modules/ai/librechat/
 
 - `librechat-credentials`: `MONGO_URI`, `REDIS_URI`, `OPENID_CLIENT_SECRET`, `LITELLM_API_KEY`, Langfuse 키
 - `librechat-rag-env`: `JWT_SECRET` 은 `librechat-credentials` 와 같은 값, `RAG_OPENAI_API_KEY` 는 `LITELLM_API_KEY` 와 같은 값
-- `TAVILY_API_KEY`: 실제 키를 넣어야 웹 검색의 본문 수집이 동작
+- `TAVILY_API_KEY`: [Tavily](https://app.tavily.com) 에서 발급받은 키(`tvly-...`). 없으면 웹 검색이 본문을 가져오지 못함. `setup/envs/<환경>/secrets.enc.yaml` 의 `tavily.api-key` 에도 같은 값 기록
 
 ---
 
@@ -74,14 +79,18 @@ make preview
 make apply
 ```
 
+새 버전은 기존 Pod 를 내린 뒤 시작하므로(`Recreate`) 배포 중 잠시 접속할 수 없습니다.
+
 ---
 
 ## 6. 설치 후 검증
 
 1. `https://chat.cnapcloud.com` 접속 → Keycloak 로그인 → `qwen4-35b` 에 질문해 응답 확인
 2. 위 대화가 Langfuse 의 **Traces** 에 표시
-3. 파일을 첨부하고 파일 내용을 질문해 답변 확인
-4. 도구 목록에서 `rag`, `kubernetes` 선택 가능
+3. **파일 검색용 업로드** 로 파일을 첨부하고 내용을 질문해 답변 확인
+4. 웹 검색이 필요한 질문을 해 출처가 있는 답변 확인
+5. 입력창의 **+** 에서 `지식검색`(`rag` MCP 서버), `kubernetes` 선택 가능
+6. 로그아웃하면 Keycloak 로그인 화면으로 이동
 
 ---
 
@@ -91,7 +100,14 @@ make apply
 
 CronJob 이 매주 일요일 03:00 에 90일이 지난 대화를 삭제합니다. 보관할 대화는 화면에서 보관 처리합니다.
 
-### 7.2 백업
+### 7.2 버전 변경
+
+1. `docker/patches/` 에서 이미지를 빌드하고 푸시 (절차와 패치 내역은 같은 폴더의 `PATCHES.md`)
+2. `Makefile` 의 차트 버전을 바꾸고 `make pull`
+3. `values-dev.yaml` 의 `image.tag` 변경
+4. [MongoDB 백업](../data/mongodb.md#71-백업과-복구) 후 배포하고 6장 검증
+
+### 7.3 백업
 
 대화와 사용자는 [MongoDB](../data/mongodb.md#7-운영) 백업에 포함됩니다. 첨부 파일의 벡터(pgvector)와 이미지 볼륨은 `local-path` 에만 있습니다.
 
@@ -109,9 +125,20 @@ CronJob 이 매주 일요일 03:00 에 90일이 지난 대화를 삭제합니다
 
 **원인**: `librechat-config.yaml` 의 `mcpSettings.allowedAddresses` 에 주소가 없거나 NetworkPolicy 가 차단
 
----
+### 8.3 웹 검색 실패
 
-### 8.3 로그인하면 `/login` 으로 되돌아옴
+| LibreChat 로그 | 원인과 해결 |
+|------|------|
+| `SSRF protection: ... blocked address` | `librechat-config.yaml` 의 `webSearch.allowedAddresses` 에 SearXNG, LiteLLM 주소 추가 |
+| `reasons={http_401` | `TAVILY_API_KEY` 가 올바르지 않음 |
+
+### 8.4 로그인 후 오류 화면: 그룹 없음
+
+**증상**: LibreChat 로그에 `You must have one of: "editor", "viewer" role to log in`
+
+**해결**: Keycloak 에서 사용자를 `editor` 나 `viewer` 그룹에 넣습니다. 그룹이 있는데도 실패하면 `OPENID_REQUIRED_ROLE_TOKEN_KIND` 가 `id` 인지 확인합니다.
+
+### 8.5 로그인 후 오류 화면: 계정 불일치
 
 **증상**: LibreChat 로그에 `Rejected email fallback ... stored openidId does not match token sub`
 
@@ -123,4 +150,8 @@ CronJob 이 매주 일요일 03:00 에 90일이 지난 대화를 삭제합니다
 
 ## 9. 제거
 
-**주의**: `make delete` 는 이미지 볼륨 PVC 를 함께 삭제합니다. StatefulSet 의 PVC(pgvector, meilisearch)는 남습니다.
+```bash
+make delete
+```
+
+**주의**: 이미지와 `meilisearch` 의 PVC 를 함께 삭제합니다. pgvector 의 PVC(`data-librechat-postgresql-0`)와 MongoDB 의 `LibreChat` DB 는 남습니다.

@@ -91,6 +91,14 @@ setup 실행이 완료되면, 키는 Git에 올라가지 않고 잃으면 시크
 - 이미 암호화에 쓴 GPG 키가 존재하고 `secrets.yaml` 없이 실행하면 `secrets.enc.yaml`의 입력값(token, API 키)을 다시 사용함
 - 설치 전에 시크릿 항목을 바꿀 때는 `sops setup/envs/dev/secrets.enc.yaml`로 고친 뒤 `make setup` 실행
 - stack이 하나라도 설치되어 있으면 `make setup`은 실행되지 않음. 설치한 뒤에는 [시크릿 수정](setup/config.md#42-설치-후) 참고
+- GPG 키를 새로 만들 때는 키 파일을 백업한 뒤 다음을 실행. 파일과 gpg 양쪽의 키를 지워야 새 키를 만듦
+
+  ```bash
+  sops -d setup/envs/dev/secrets.enc.yaml > setup/envs/dev/secrets.yaml   # 기존 키로 입력값을 풀어 둠
+  rm modules/cicd/argocd/kustomize/base/secrets/.gpg/*.asc
+  gpg --delete-secret-and-public-key <KEY_ID>                              # .sops.yaml의 pgp 값
+  make setup                                                               # 새 키 생성, secrets.yaml은 삭제됨
+  ```
 
 ---
 
@@ -140,7 +148,8 @@ sops -d modules/identity/keycloak/kustomize/overlays/dev/secrets/sops/keycloak.e
 
 1. `cnap` realm에 사용자를 만들고 `admin` 그룹에 추가. 이메일, 이름, 성 필수 ([Keycloak 6.4](identity/keycloak.md#64-사용자-생성))
 2. 메일 확인이 필요하면 **Realm settings** → **Email** → **Test connection**
-3. 네이버 로그인을 쓰면 Client ID·Secret 등록 ([Keycloak 6.6](identity/keycloak.md#66-네이버-로그인-설정))
+3. 네이버 로그인을 쓰면 네이버에서 발급받은 Client ID·Secret 등록 ([Keycloak 6.6](identity/keycloak.md#66-네이버-로그인-설정))
+4. 로그인 화면의 간편인증은 목업이라 실제 본인인증을 하지 않음([Keycloak 6.7](identity/keycloak.md#67-간편인증-목업))
 
 ### 6.2 동작 확인
 

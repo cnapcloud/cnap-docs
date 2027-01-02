@@ -53,7 +53,7 @@ sidebar_position: 1
 | `gemini.api-key` | 선택 | LiteLLM의 Gemini 모델 |
 | `tavily.api-key` | 선택 | LibreChat의 웹 검색 |
 | `recaptcha.secret-key` | 선택 | Keycloak reCAPTCHA |
-| `inicis.api-key`, `inicis.seed-key`, `inicis.seed-iv` | 선택 | Keycloak KG 이니시스 본인인증 |
+| `inicis.api-key`, `inicis.seed-key`, `inicis.seed-iv` | 선택 | Keycloak 간편인증(KG 이니시스). dev 는 목업에 연결됨 |
 | `sms.api-key` | 선택 | Keycloak SMS 인증 |
 | `user-storage.auth-password` | 선택 | Keycloak USP-REST 사용자 저장소 |
 
