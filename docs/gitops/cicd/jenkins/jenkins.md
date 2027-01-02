@@ -25,7 +25,6 @@ UI 에서 GitHub, GitLab 을 직접 연동하던 이전 절차는 [Jenkins SCM �
 ## 2. 사전 요구사항
 
 - **설치 순서**: `make core` 이 끝난 클러스터에서 `make cicd` 순서를 따름 ([수동 설치](../../install.md#5-설치))
-- **네임스페이스, NetworkPolicy**: `make cicd-bootstrap` 완료
 - **TLS**: `cicd` 에 `public-tls` Secret (Reflector 가 `system` 에서 복제)
 - **StorageClass**: 기본 StorageClass (PVC `jenkins` 4Gi)
 - **ArgoCD**: `cicd` 에 `github-credentials` Secret 생성 완료
