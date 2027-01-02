@@ -86,19 +86,7 @@ make setup
 
 setup 실행이 완료되면, 키는 Git에 올라가지 않고 잃으면 시크릿을 열 수 없으므로 `modules/cicd/argocd/kustomize/base/secrets/.gpg/`의 키 파일 2개를 백업합니다.
 
-`make setup`을 다시 실행하거나 시크릿을 바꿀 때는 다음을 확인합니다.
-
-- 이미 암호화에 쓴 GPG 키가 존재하고 `secrets.yaml` 없이 실행하면 `secrets.enc.yaml`의 입력값(token, API 키)을 다시 사용함
-- 설치 전에 시크릿 항목을 바꿀 때는 `sops setup/envs/dev/secrets.enc.yaml`로 고친 뒤 `make setup` 실행
-- stack이 하나라도 설치되어 있으면 `make setup`은 실행되지 않음. 설치한 뒤에는 [시크릿 수정](setup/config.md#42-설치-후) 참고
-- GPG 키를 새로 만들 때는 키 파일을 백업한 뒤 다음을 실행. 파일과 gpg 양쪽의 키를 지워야 새 키를 만듦
-
-  ```bash
-  sops -d setup/envs/dev/secrets.enc.yaml > setup/envs/dev/secrets.yaml   # 기존 키로 입력값을 풀어 둠
-  rm modules/cicd/argocd/kustomize/base/secrets/.gpg/*.asc
-  gpg --delete-secret-and-public-key <KEY_ID>                              # .sops.yaml의 pgp 값
-  make setup                                                               # 새 키 생성, secrets.yaml은 삭제됨
-  ```
+`make setup`을 다시 실행하거나 시크릿, GPG 키를 바꿀 때는 [9.6](#96-make-setup-다시-실행)을 봅니다.
 
 ---
 
@@ -275,3 +263,19 @@ make cert-backup      # 이 PC의 ~/public-tls-backup.yaml에 저장 (개인 키
 이 설치는 기본 StorageClass를 NFS로 씁니다. NFS는 공유 파일 접근에는 적합하지만, PostgreSQL·Kafka처럼 fsync와 파일 잠금에 민감한 워크로드에는 권장되지 않습니다. 이 문제로 영향받을 수 있는 모듈(`data/cnpg-cluster`, `data/mongodb`, `data/opensearch-cluster`, `data/qdrant`, `ai/langfuse`, `ai/librechat`, `mq/rabbitmq`, `mq/kafka`)은 대신 로컬 block storage인 `local-path`를 씁니다.
 
 클러스터의 기본 StorageClass가 이미 고성능 block storage(SSD·NVMe 등)라면 `local-path`를 따로 쓸 이유가 없습니다. 이때는 위 모듈의 `storageClassName`(또는 `storageClass`) 값을 `local-path` 대신 기본 StorageClass 이름으로 바꿉니다.
+
+### 9.6 `make setup` 다시 실행
+
+`make setup`을 다시 실행하거나 시크릿을 바꿀 때는 다음을 확인합니다.
+
+- 이미 암호화에 쓴 GPG 키가 존재하고 `secrets.yaml` 없이 실행하면 `secrets.enc.yaml`의 입력값(token, API 키)을 다시 사용함
+- 설치 전에 시크릿 항목을 바꿀 때는 `sops setup/envs/dev/secrets.enc.yaml`로 고친 뒤 `make setup` 실행
+- stack이 하나라도 설치되어 있으면 `make setup`은 실행되지 않음. 설치한 뒤에는 [시크릿 수정](setup/config.md#42-설치-후) 참고
+- GPG 키를 새로 만들 때는 키 파일을 백업한 뒤 다음을 실행. 파일과 gpg 양쪽의 키를 지워야 새 키를 만듦
+
+  ```bash
+  sops -d setup/envs/dev/secrets.enc.yaml > setup/envs/dev/secrets.yaml   # 기존 키로 입력값을 풀어 둠
+  rm modules/cicd/argocd/kustomize/base/secrets/.gpg/*.asc
+  gpg --delete-secret-and-public-key <KEY_ID>                              # .sops.yaml의 pgp 값
+  make setup                                                               # 새 키 생성, secrets.yaml은 삭제됨
+  ```
